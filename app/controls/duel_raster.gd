@@ -237,6 +237,52 @@ func _plain_sprite(page: int, clut: int, x: int, y: int, u: int, v: int, w: int,
 			pixels[dst+i] = color&32767
 
 
+## A piece of an 8-bit texture that fades. `mask` only darkens what is behind
+## its shape; the second pass adds the texture at the same strength.
+func ghost(page: int, clut: int, x: int, y: int, u: int, v: int, w: int, h: int, shade: int, mask: bool, mirror := false) -> void:
+	if hd:
+		hd.ghost(wa,page,clut,x,y,u,v,w,h,shade,mask,mirror)
+	var inks := PackedInt32Array()
+	inks.resize(256)
+	for index in 256:
+		var color := wa.decode_u16(clut+index*2)
+		inks[index] = -1 if not color else (((31*shade)>>7)*1057 if mask else
+			((color&31)*shade)>>7 | (((color>>5&31)*shade)>>7)<<5 | (((color>>10&31)*shade)>>7)<<10)
+	for j in range(maxi(0,-y),mini(h,HEIGHT-y)):
+		var src := page+(v+j)*128
+		var dst := WIDTH*(y+j)+x
+		for i in range(maxi(0,-x),mini(w,WIDTH-x)):
+			var s := u+w-i-1 if mirror else u+i
+			var ink := inks[wa[src+(s&127)+(s>>7)*32768]]
+			if ink<0:
+				continue
+			var bg := pixels[dst+i]
+			if mask:
+				pixels[dst+i] = _subtract(bg,ink)
+			else:
+				pixels[dst+i] = mini(31,(bg&31)+(ink&31)) | mini(31,(bg>>5&31)+(ink>>5&31))<<5 | mini(31,(bg>>10&31)+(ink>>10&31))<<10
+
+
+## A 16 x 16 piece of a texture drawn into a smaller box, as one flat quad.
+func squeezed(page: int, clut: int, to: Rect2i, from: Vector2i) -> void:
+	if not to.has_area():
+		return
+	if hd:
+		hd.squeezed(wa,page,clut,to,Rect2i(from,Vector2i(16,16)))
+	var across := (15<<12)/to.size.x
+	var down := (15<<12)/to.size.y
+	for j in range(maxi(0,-to.position.y),mini(to.size.y,HEIGHT-to.position.y)):
+		var row := page+(from.y+((j*down+2048)>>12))*128
+		for i in range(maxi(0,-to.position.x),mini(to.size.x,WIDTH-to.position.x)):
+			var u := from.x+((i*across+2048)>>12)
+			var color := wa.decode_u16(clut+2*((wa[row+(u>>1)]>>((u&1)*4))&15))
+			if color:
+				# Quads are dithered, sprites are not.
+				if ((to.position.x+i+to.position.y+j)&1)==0:
+					color = _subtract(color,1057)
+				pixels[WIDTH*(to.position.y+j)+to.position.x+i] = color&32767
+
+
 ## Take one 15-bit color away from a stretch of the picture.
 func darken(ink: int, from := 0, to := WIDTH*HEIGHT) -> void:
 	var red := ink&31
@@ -762,14 +808,14 @@ func rising_line(value: String, x: int, y: int, tick: int) -> void:
 
 # Two 3E quads per glyph. The first subtracts the white mask;
 # the second adds the antialiased ink. Both are Gouraud shaded.
-func fading_line(value: String, x: int, y: int, tick: int) -> void:
+func fading_line(value: String, x: int, y: int, tick: int, clut := TEXT) -> void:
 	var top := clampi(80-tick*16,0,128)
 	var bottom := clampi(208-tick*16,0,128)
 	for ch in value.left(36):
 		var src := FMRetailBitmapFont.glyph_source(ch)
 		if src.size.x:
 			if hd:
-				hd.fading_glyph(self,x,y,src.position,top,bottom)
+				hd.fading_glyph(self,x,y,src.position,top,bottom,clut)
 			for row in 12:
 				var intensity := top+((bottom-top)*row+6)/12
 				var addr := FONT+(int(src.position.y)+row)*128
@@ -779,11 +825,13 @@ func fading_line(value: String, x: int, y: int, tick: int) -> void:
 					if idx==0:
 						continue
 					var d := int(FMRetailTitleScreen.DITHER_MATRIX[((y+row)&3)*4+((x+i)&3)])
-					var ink := wa.decode_u16(TEXT+idx*2)&31
+					var ink := wa.decode_u16(clut+idx*2)
 					var mask := maxi(0,(((31*intensity)>>4)+d)>>3)
-					var light := maxi(0,(((ink*intensity)>>4)+d)>>3)
+					var light := 0
+					for shift in [0,5,10]:
+						light |= maxi(0,((((ink>>shift&31)*intensity)>>4)+d)>>3)<<shift
 					var pos := (y+row)*WIDTH+x+i
-					pixels[pos] = _subtract(pixels[pos],mask*1057)+light*1057
+					pixels[pos] = _subtract(pixels[pos],mask*1057)+light
 		x += 8
 
 

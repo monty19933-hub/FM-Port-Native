@@ -36,6 +36,8 @@ func _run() -> void:
 	OS.set_environment("FM_TEST_OUTPUT_DIR",out)
 	OS.set_environment("FM_SETTINGS_FILE",out.path_join("settings.json"))
 	app = load("res://main.tscn").instantiate()
+	# Its own test covers the fades and walks between the pages.
+	app.story_steps = false
 	root.add_child(app)
 	await process_frame
 	app.sound.muted = true
@@ -105,6 +107,7 @@ func _submit(kind: String, value: String) -> bool:
 			var count := _find("DropCount")
 			if not count: return false
 			count.accept()
+			while not _find("OpeningStory"): await process_frame
 		"play":
 			if not _play(value): return false
 		"choose":
@@ -120,6 +123,9 @@ func _submit(kind: String, value: String) -> bool:
 			var stop := int(value.right(2))
 			grid._move(stop%5-grid.cursor%5,stop/5-grid.cursor/5)
 			grid._accept()
+			# The deck comes first, as before a duel of the story.
+			while not _find("BattlePreparation"): await process_frame
+			_find("BattlePreparation")._leave()
 			rematches += 1
 			if app.duel_context!="rematch" or app.current_duel.opponent_id!=value: return false
 		"leave":
@@ -152,17 +158,15 @@ func _submit(kind: String, value: String) -> bool:
 			if cards.size()!=40: return false
 			# Reorder in acquisition order via the two lists, not a direct save.
 			list.side = 0
-			for n in 40: list._accept()
+			for n in 40: list._transfer(list._current())
 			if not list.deck.is_empty(): return false
 			list.side = 1
 			for id in cards:
 				list.cursor[1] = list.indices[1].find(id)
 				if list.cursor[1]<0: return false
-				list._accept()
+				list._transfer(id)
 			if list.deck!=cards: return false
-			list._exit()
-			if list.mode!=list.Screen.SAVE: return false
-			list._accept()
+			list._leave()
 		_: return false
 	return true
 
@@ -222,7 +226,7 @@ func _story(value: String) -> bool:
 		if list:
 			if list.deck.size()!=40 or list.deck!=app.campaign_state.equipped_deck: return false
 			preparations += 1
-			list._exit()
+			list._leave()
 			continue
 		var story := _find("OpeningStory") as FMOpeningStory
 		if not story or story.locked: return false

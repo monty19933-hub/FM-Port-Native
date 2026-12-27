@@ -39,6 +39,7 @@ func _initialize() -> void:
 	if not list.configure({"starting_deck":deck,"equipped_deck":deck,"rewards":[]},cache,cards,Callable(),Callable()):
 		quit(1)
 		return
+	list.mode = list.Screen.LIST
 	digest.start(HashingContext.HASH_SHA256)
 	for i in 14:
 		list.side = int(i>=9 and i!=13)
@@ -46,23 +47,30 @@ func _initialize() -> void:
 		list.trunk = [deck[0]] if list.deck.size()<40 else []
 		list.start[list.side] = [0,0,1,6,12,19,28,32,0,0,0,0,0,0][i]
 		list.cursor[list.side] = [0,1,8,13,19,26,35,39,0,0,0,7,7,0][i]
-		list.clock = ([118,104,98,68,122,72,112,66,68,122,70,106,106,82][i]-64)/2
+		list.beat = ([118,104,98,68,122,72,112,66,68,122,70,106,106,82][i]-64)/2
 		list._rebuild()
-		if i==13: list._inspect()
+		list.bar = list.cursor.duplicate()
+		if i==13:
+			list._inspect()
+			list.since = 400
 		list._draw([0,0,0,2,0,0,0,1,2,2,1,1,2,1][i])
 		digest.update(list.raster.pixels.to_byte_array())
 	verify(digest,"890906c04bbf0e4e92352cd318a3cafd312c5bec1f78fb1ae2f7c451efdbb385","inventory")
 
 	list.mode = list.Screen.LIST
+	list.since = 0
 	digest.start(HashingContext.HASH_SHA256)
 	for j in 7:
-		list.clock = ([112,106,100,94,88,64,116][j]-64)/2
+		list.beat = ([112,106,100,94,88,64,116][j]-64)/2
 		list.side = int(j==5)
 		list.cursor[list.side] = 0
+		list.bar = list.cursor.duplicate()
 		list._sort(0 if j==6 else j%5+1)
 		if j==6:
-			list._accept()
+			list._transfer(list._current())
 			list._exit()
+			list.shade = list.DARK
+			list.box = true
 		list._draw([2,0,1,0,0,1,0][j])
 		digest.update(list.raster.pixels.to_byte_array())
 	verify(digest,"e29c5eb8ce710561f8a03e538bd25a77f913c31ebf40dbe6fd65a66023925786","sorting and incomplete deck")

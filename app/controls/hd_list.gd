@@ -156,6 +156,36 @@ func sprite(wa: PackedByteArray, page: int, clut: int, x: int, y: int, u: int, v
 	_glass = null
 
 
+## A fading copy: its shape darkens the picture, or its colors are added.
+func ghost(wa: PackedByteArray, page: int, clut: int, x: int, y: int, u: int, v: int, w: int, h: int,
+		shade: int, mask: bool, mirror: bool) -> void:
+	if x>=320 or y>=240 or x+w<=0 or y+h<=0:
+		return
+	var slot := _find(wa,0,page,clut,true,128)
+	if not slot.covers(u,v,u+w,v+h):
+		slot = slot.whole()
+	var op := Op.new()
+	op.source = slot
+	op.blend = Blend.MASK if mask else Blend.ADD
+	op.to = Rect2(x,y,w,h)
+	op.from = Rect2(u,v,-w,h) if mirror else Rect2(u,v,w,h)
+	op.tint = _weight(Color(shade/128.0,shade/128.0,shade/128.0),op.blend)
+	append(op)
+
+
+## A piece of a texture in a box of another size.
+func squeezed(wa: PackedByteArray, page: int, clut: int, to: Rect2i, from: Rect2i) -> void:
+	var slot := _find(wa,0,page,clut,false,128)
+	if not slot.covers(from.position.x,from.position.y,from.end.x,from.end.y):
+		slot = slot.whole()
+	var op := Op.new()
+	op.source = slot
+	op.to = to
+	op.from = from
+	op.tint = _weight(Color.WHITE,Blend.OPAQUE)
+	append(op)
+
+
 ## Add a finished primitive. Later triangles must not join earlier ones.
 func append(op: Op) -> void:
 	ops.append(op)
@@ -391,8 +421,8 @@ func picture(texture: Texture2D, to: Rect2, level := 1.0) -> void:
 	_glass = null
 
 
-func fading_glyph(raster: FMDuelRaster, x: int, y: int, cell: Vector2, top: int, bottom: int) -> void:
-	var slot := _find(raster.wa,0,FMDuelRaster.FONT,FMDuelRaster.TEXT,false,128)
+func fading_glyph(raster: FMDuelRaster, x: int, y: int, cell: Vector2, top: int, bottom: int, clut := FMDuelRaster.TEXT) -> void:
+	var slot := _find(raster.wa,0,FMDuelRaster.FONT,clut,false,128)
 	for blend in [Blend.MASK,Blend.ADD]:
 		var op := _batch(slot,0,blend)
 		for corner in [0,1,2,1,3,2]:

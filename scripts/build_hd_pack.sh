@@ -8,6 +8,8 @@
 # FM_HD_PYTHON needs torch, spandrel, numpy, scipy and Pillow.
 # FM_HD_MODELS holds RealESRGAN_x4plus.pth and RealESRGAN_x4plus_anime_6B.pth.
 # FM_HD_OUT is the finished pack; by default the app's own private folder.
+# FM_HD_UPDATE=1 adds what an existing pack does not have yet, for example
+# after an update of the game with new pages. Its pictures stay as they are.
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
@@ -28,12 +30,18 @@ case "$out" in
   "$repo_root"/user-data/*) ;;
   "$repo_root"/*) echo "The pack is private and cannot be written into the source: $out" >&2; exit 3 ;;
 esac
+update=0
 if [ -e "$out" ]; then
-  echo "Preserving the existing pack: $out. Move it aside first." >&2
-  exit 3
+  if [ "${FM_HD_UPDATE:-0}" != 1 ]; then
+    echo "Preserving the existing pack: $out. Move it aside first, or set FM_HD_UPDATE=1 to add what it lacks." >&2
+    exit 3
+  fi
+  if [ ! -f "$out/index.json" ]; then echo "No index in $out" >&2; exit 3; fi
+  update=1
 fi
 export FM_IMPORT_CACHE="$cache"
 mkdir -p "$work/survey" "$work/pack"
+if [ "$update" = 1 ] && [ ! -e "$work/pack/index.json" ]; then cp "$out/index.json" "$work/pack/index.json"; fi
 echo "Working folder: $work"
 
 survey() {
@@ -44,7 +52,7 @@ survey() {
   fi
 }
 echo "1/3  Listing the textures each screen uses"
-for plan in screens:1 basics:1 places:1 cards:8 tales:8 models:80; do
+for plan in screens:1 basics:1 moving:1 places:1 cards:8 tales:8 models:80; do
   count=${plan#*:}
   for ((i = 0; i < count; i++)); do
     while [ "$(jobs -rp | wc -l)" -ge "$survey_jobs" ]; do sleep 0.2; done
@@ -66,7 +74,20 @@ if [ -e "$work/build.failed" ]; then rm "$work/build.failed"; echo "Upscaling fa
 "$python_bin" "$repo_root/tools/hd/build_pack.py" --out "$work/pack" --merge
 
 echo "3/3  Installing"
+if [ "$update" = 1 ]; then
+  # An update only ever adds.
+  "$python_bin" - "$out/index.json" "$work/pack/index.json" <<'CHECK' || exit 5
+import json, sys
+old, new = (json.load(open(path))["textures"] for path in sys.argv[1:])
+lost = len(old.keys() - new.keys())
+if lost or not new:
+    sys.exit(f"The new index lacks {lost} textures of the installed one. Nothing was changed.")
+CHECK
+fi
 mkdir -p "$(dirname "$out")"
-mkdir "$out"
-(cd "$work/pack" && tar --exclude 'part-*' --exclude 'report-*' -cf - .) | (cd "$out" && tar -xf -)
+if [ "$update" = 0 ]; then mkdir "$out"; fi
+# The index comes last, so an interrupted update leaves the pack usable.
+(cd "$work/pack" && tar --exclude 'part-*' --exclude 'report-*' --exclude ./index.json -cf - .) | (cd "$out" && tar -xf -)
+cp "$work/pack/index.json" "$out/index.json.new"
+mv "$out/index.json.new" "$out/index.json"
 echo "FM_HD_PACK_INSTALLED · $out"

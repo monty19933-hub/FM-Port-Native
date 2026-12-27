@@ -153,9 +153,9 @@ func _keep(slot: int, state: Dictionary, label: String) -> bool:
 
 func _back_to_menu() -> void:
 	var row := 3 if mode=="trade" else 2
-	main._show_retail_main_menu()
+	main._show_retail_main_menu(-1,"fade")
 	if main.retail_main_menu:
-		main.retail_main_menu.move_selection(row)
+		main.retail_main_menu.point_at(row)
 
 
 ## A trade or a two-player duel is on screen.
@@ -196,6 +196,7 @@ func _new_game(slot: int, resume := false) -> void:
 	main._set_retail_duel_mode(true)
 	var editor := FMRetailNameEntry.new()
 	editor.configure(main.retail_ui)
+	editor.sound = main.sound
 	editor.canceled.connect(main._show_retail_main_menu)
 	editor.name_confirmed.connect(func(title: String):
 		main.ask_drops(editor,func(drops: int, page: Control):
@@ -211,6 +212,7 @@ func _new_game(slot: int, resume := false) -> void:
 				main._show_bridge_error("Player %d could not start"%slot,{"error":{"message":message}})
 				page.resume_editing()))
 	main.screen_host.add_child(editor)
+	editor.arrive()
 
 
 func create(slot: int, title: String, seed: int, drops := 1) -> String:

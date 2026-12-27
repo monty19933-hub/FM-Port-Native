@@ -77,8 +77,12 @@ var test_session := ""
 var studio_free_duel := false
 ## The campaign was beaten for the first time and the player does not know yet.
 var studio_news := false
+var opens_with_movie := false
 var _studio_checked := ""
 var story_manifest := ""
+## The story plays its fades and movements. Tests that only follow the
+## campaign turn this off.
+var story_steps := true
 var story_session := ""
 var previous_campaign := {}
 var previous_duel := {}
@@ -116,7 +120,10 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--workshop") or (studio_app and _studio_unlocked()):
 		_show_studio()
 	else:
-		_show_title()
+		# Tests that place this scene in their own tree start at the title.
+		opens_with_movie = get_tree().current_scene==self and not studio_app and _plain_start()
+		if not opens_with_movie or not _show_opening(true):
+			_show_title()
 		if studio_app:
 			_open_studio.call_deferred()
 	var menu_capture_path := ""
@@ -147,6 +154,14 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--self-test"):
 		_self_test_running = true
 		call_deferred("_run_native_self_test")
+
+
+## Whether the program was started to play, not for a picture or a self-test.
+static func _plain_start() -> bool:
+	for argument in OS.get_cmdline_user_args():
+		if argument=="--self-test" or argument=="--no-opening" or argument.begins_with("--capture-"):
+			return false
+	return true
 
 
 # Remastered card faces are kept for reuse and belong to no node.
@@ -341,8 +356,11 @@ func _capture_name(path: String) -> void:
 		push_error("Verified retail name-entry v2 cache is required")
 		get_tree().quit(1)
 		return
+	# The page comes out of the dark and the question of the box types itself.
 	if OS.get_cmdline_user_args().has("--name-no-prompt"):
 		editor.dismiss_prompt()
+	else:
+		editor.settle()
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--name-text="):
 			for character in argument.trim_prefix("--name-text="):
@@ -533,7 +551,22 @@ func _set_retail_duel_mode(enabled: bool) -> void:
 		app_main_panel.add_theme_stylebox_override("panel", FMUITheme.box(Color("#0b1322e6"), 17, Color("#25344b"), 1, 0, 0))
 
 
-func _show_title() -> void:
+## The signs and the movie before the title. False when the import has none.
+func _show_opening(signs: bool) -> bool:
+	var opening := FMOpeningMovie.new()
+	if not cache_valid or not _retail_title_ready() or not opening.configure(cache_dir,_find_importer(),signs):
+		opening.free()
+		return false
+	_clear_screen()
+	_set_retail_duel_mode(true)
+	opening.sound = sound
+	opening.smooth = graphics!="original"
+	opening.finished.connect(func(skipped: bool): _show_title("rise" if skipped else "flash"),CONNECT_DEFERRED)
+	screen_host.add_child(opening)
+	return true
+
+
+func _show_title(how := "") -> void:
 	profile_menu_index = -1
 	duel_context = "free_duel"
 	if not _retail_title_ready():
@@ -549,11 +582,23 @@ func _show_title() -> void:
 	var title := FMRetailTitleScreen.new()
 	title.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	title.configure(retail_ui)
-	title.start_pressed.connect(_show_retail_main_menu)
+	title.sound = sound
+	title.start_pressed.connect(_show_retail_main_menu.bind(-1,"slide"))
+	title.attract = opens_with_movie
+	title.idled.connect(func():
+		if not _show_opening(false):
+			_show_title("rise"))
 	black.add_child(title)
+	if how=="flash":
+		title.flash()
+	elif how=="rise":
+		FMPageCurtain.rise(title)
 
 
-func _show_retail_main_menu(profile_index := -1) -> void:
+## `how` is how the menu comes on screen: at once, with its rows sliding in, or
+## after the picture behind them has faded in.
+func _show_retail_main_menu(profile_index := -1, how := "") -> void:
+	var echoes: Array = retail_main_menu.echoes if how=="slide" and is_instance_valid(retail_main_menu) else []
 	profile_menu_index = profile_index
 	if not _retail_main_menu_ready():
 		_show_native_hub()
@@ -577,16 +622,19 @@ func _show_retail_main_menu(profile_index := -1) -> void:
 		retail_main_menu.action_confirmed.connect(_on_retail_main_menu_action)
 	retail_main_menu.developer_hub_requested.connect(_show_native_hub)
 	black.add_child(retail_main_menu)
+	retail_main_menu.playable = _native_ready()
 	if profile_index>0:
-		retail_main_menu.move_selection(profile_index)
+		retail_main_menu.point_at(profile_index)
+	if how:
+		retail_main_menu.arrive(how=="fade",echoes)
 
 
 func _close_profile() -> void:
-	_show_retail_main_menu()
-	retail_main_menu.move_selection(1)
+	_show_retail_main_menu(-1,"slide")
+	retail_main_menu.point_at(1)
 
 
-func _load_profile(index := 0) -> void:
+func _load_profile(index := 0, how := "") -> void:
 	var state := _campaign_command("status")
 	if not state.ok:
 		_show_bridge_error("Could not load campaign",state)
@@ -598,7 +646,7 @@ func _load_profile(index := 0) -> void:
 		_open_rematch(state)
 		return
 	campaign_state = state
-	_show_retail_main_menu(index)
+	_show_retail_main_menu(index,how)
 
 
 func _on_profile_action(action_id: String) -> void:
@@ -612,11 +660,61 @@ func _on_profile_action(action_id: String) -> void:
 		"build_deck":
 			_campaign_deck()
 		"library":
-			_show_card_library()
+			_show_library()
 		"password":
 			_show_password()
 		"save":
+			_ask_memory_card(true)
+
+
+## LOAD and SAVE in the menu.
+func _ask_memory_card(saving: bool) -> void:
+	var page := FMSaveBox.new()
+	var job := func() -> String:
+		var state := _campaign_command("status")
+		if not saving:
+			return "" if state.ok else "ILLEGAL DATA!"
+		if not state.ok or state.get("revision")!=campaign_state.get("revision"):
+			return "SAVE INCOMPLETE!"
+		return ""
+	if not page.configure(cache_dir,saving,job):
+		page.free()
+		if saving:
 			_confirm_saved_story()
+		else:
+			_load_profile()
+		return
+	page.sound = sound
+	page.empty = not saving and not FileAccess.file_exists(_campaign_path())
+	page.finished.connect(func(done: bool):
+		page.queue_free()
+		if done and not saving:
+			retail_main_menu.depart(_load_profile.bind(0,"slide"),false)
+		elif is_instance_valid(retail_main_menu) and retail_main_menu.is_inside_tree():
+			retail_main_menu.grab_focus()
+		else:
+			var story := screen_host.find_child("OpeningStory",true,false) as FMOpeningStory
+			if story:
+				story.parting = false)
+	var shop := screen_host.find_child("OpeningStory",true,false) as FMOpeningStory
+	if shop:
+		# The shop waits behind the box.
+		shop.parting = true
+	screen_host.add_child(page)
+
+
+func _show_library() -> void:
+	var page := preload("res://controls/library_screen.gd").new()
+	if not page.configure(campaign_state,cache_dir,cards):
+		page.free()
+		_show_card_library()
+		return
+	page.sound = sound
+	page.closed.connect(_load_profile.bind(3,"fade"))
+	page.desktop_requested.connect(_show_card_library,CONNECT_DEFERRED)
+	_clear_screen()
+	_set_retail_duel_mode(true)
+	screen_host.add_child(page)
 
 
 func _show_rematch_grid(initial := 0) -> void:
@@ -627,15 +725,45 @@ func _show_rematch_grid(initial := 0) -> void:
 		_set_retail_main_menu_notice("FREE DUEL ASSETS UNAVAILABLE")
 		return
 	grid.sound = sound
-	grid.closed.connect(_load_profile.bind(1))
+	grid.closed.connect(_load_profile.bind(1,"fade"))
 	grid.deck_requested.connect(_campaign_deck)
-	grid.selected.connect(func(id: String):
-		var response := bridge.profile_duel(cache_dir,_campaign_path(),int(campaign_state.revision),"challenge",id)
-		if response.ok:
-			_open_rematch(response)
-		else:
-			_show_bridge_error("Free Duel could not start",response))
+	grid.selected.connect(_prepare_rematch)
 	_show_profile_panel(grid)
+
+
+## The deck is shown once more before a Free Duel, as before a story duel.
+func _prepare_rematch(id: String) -> void:
+	var list := preload("res://controls/story_deck.gd").new()
+	var save := func(ids: Array) -> String:
+		if ids!=list.original:
+			var changed := bridge.equip_deck(cache_dir,_campaign_path(),int(campaign_state.revision),ids,story_manifest)
+			if not changed.ok:
+				return _bridge_message(changed)
+			campaign_state = changed
+		var next := bridge.profile_duel(cache_dir,_campaign_path(),int(campaign_state.revision),"challenge",id)
+		if not next.ok:
+			return _bridge_message(next)
+		_open_rematch(next)
+		return ""
+	list.before_duel = true
+	list.side = 1
+	if not list.configure(campaign_state,cache_dir,cards,_duel_definition,save):
+		list.free()
+		_challenge(id)
+		return
+	_clear_screen()
+	_set_retail_duel_mode(true)
+	list.name = "BattlePreparation"
+	list.sound = sound
+	screen_host.add_child(list)
+
+
+func _challenge(id: String) -> void:
+	var response := bridge.profile_duel(cache_dir,_campaign_path(),int(campaign_state.revision),"challenge",id)
+	if response.ok:
+		_open_rematch(response)
+	else:
+		_show_bridge_error("Free Duel could not start",response)
 
 
 func _open_rematch(state: Dictionary) -> void:
@@ -664,7 +792,7 @@ func _show_password() -> void:
 		_set_retail_main_menu_notice("PASSWORD ASSETS UNAVAILABLE")
 		return
 	panel.sound = sound
-	panel.closed.connect(_load_profile.bind(4))
+	panel.closed.connect(_load_profile.bind(4,"fade"))
 	panel.purchase.connect(func(code: String):
 		var path := story_session if not story_session.is_empty() else _campaign_path()
 		var status := bridge.exchange(cache_dir,path,int(campaign_state.revision),code,story_manifest)
@@ -707,10 +835,8 @@ func _on_retail_main_menu_action(action_id: String) -> void:
 		"load":
 			if not _native_ready():
 				_set_retail_main_menu_notice("NATIVE DATA SETUP REQUIRED  ·  ESC FOR SETUP")
-			elif not FileAccess.file_exists(_campaign_path()):
-				_set_retail_main_menu_notice("NO NATIVE CAMPAIGN SAVE")
 			else:
-				_load_profile()
+				_ask_memory_card(false)
 		"2p_duel":
 			_start_two_player("2p_duel")
 		"trade":
@@ -734,7 +860,7 @@ func _register_display(node: Node) -> void:
 	if node.has_method("refresh_graphics"):
 		node.add_to_group("fm_graphics")
 	if node is FMDuelScreen or node is FMOpeningStory or (node is TextureRect and node.name in [
-			"DeckFramebuffer","EndingFramebuffer","FreeDuelFramebuffer","PasswordFramebuffer","RetailTitleFramebuffer","RetailMainMenuFramebuffer","NameEntryFramebuffer","NativeTitleRetailArt","MemoryCardFramebuffer","TradeFramebuffer","DuelRulesFramebuffer","VersusResultsFramebuffer","DropCountFramebuffer"]):
+			"DeckFramebuffer","LibraryFramebuffer","EndingFramebuffer","FreeDuelFramebuffer","PasswordFramebuffer","RetailTitleFramebuffer","RetailMainMenuFramebuffer","NameEntryFramebuffer","NativeTitleRetailArt","MemoryCardFramebuffer","TradeFramebuffer","DuelRulesFramebuffer","VersusResultsFramebuffer","DropCountFramebuffer","SignFramebuffer"]):
 		node.add_to_group("fm_final_display")
 		_dress(node)
 	elif node is FMRetailCardView:
@@ -991,12 +1117,14 @@ func _show_retail_name_entry() -> void:
 	_set_retail_duel_mode(true)
 	var editor := FMRetailNameEntry.new()
 	editor.configure(retail_ui)
+	editor.sound = sound
 	editor.name_confirmed.connect(func(profile_name: String) -> void:
 		ask_drops(editor, func(drops: int, page: Control) -> void:
 			_request_campaign_values(profile_name, int(AppSettings.data.get("campaign_seed", 19991209)), page, drops))
 	)
 	editor.canceled.connect(_show_retail_main_menu)
 	screen_host.add_child(editor)
+	editor.arrive()
 
 
 ## The page after the name: how many cards each won duel brings. `then` gets
@@ -1015,6 +1143,7 @@ func ask_drops(editor: FMRetailNameEntry, then: Callable) -> void:
 		editor.resume_editing())
 	editor.hide()
 	screen_host.add_child(page)
+	FMPageCurtain.rise(page)
 
 
 func _show_new_campaign() -> void:
@@ -1136,7 +1265,13 @@ func _start_campaign_values(profile_name: String, seed: int, editor: Control = n
 		return
 	AppSettings.save({"player_name": profile_name, "campaign_seed": seed})
 	event_history.clear()
-	_present_campaign_response(result)
+	if is_instance_valid(editor) and editor.is_visible_in_tree():
+		# The page goes dark before the story begins.
+		campaign_state = result
+		sound.cue("leave")
+		FMPageCurtain.fall(editor).finished.connect(_present_campaign_response.bind(result))
+	else:
+		_present_campaign_response(result)
 
 
 func _continue_campaign() -> void:
@@ -1154,9 +1289,19 @@ func _continue_campaign() -> void:
 	_present_campaign_response(result,true)
 
 
+const PAGE_SCORES := {"FreeDuelFramebuffer":44,"PasswordFramebuffer":53,"CardLibrary":45,"RetailNameEntry":1,"DropCount":1}
+
+
 func _update_music() -> void:
-	if screen_host.has_node("BattlePreparation"):
+	# The pages of the menu have a piece of their own, as on the disc.
+	var deck := get_node_or_null("CampaignDeck")
+	if screen_host.has_node("BattlePreparation") or (deck and deck.visible):
+		sound.score(14)
 		return
+	for page in PAGE_SCORES:
+		if screen_host.find_child(page,true,false):
+			sound.score(PAGE_SCORES[page])
+			return
 	if screen_host.find_child("EndingFramebuffer",true,false):
 		sound.score(51)
 		return
@@ -1212,10 +1357,14 @@ func _present_campaign_response(result: Dictionary, resume := false, after_defea
 			(result.get("transition") is Dictionary and result.transition.from_phase=="duel"))
 		var loss: bool = phase=="failed" and not after_report and not after_defeat and nested is Dictionary
 		var report := (victory or loss) and story.configure_report(cache_dir,nested,_duel_definition)
+		story.staged = story_steps and not report
 		var configured := report or (story.configure_result(cache_dir,result,_duel_definition) if show_result and not taunt else story.configure(cache_dir,presentation))
 		if configured:
+			var previous := screen_host.find_child("OpeningStory",true,false) as FMOpeningStory
 			if not resume and story.scene_id.begins_with("valley"):
-				story.begin_chamber(screen_host.find_child("OpeningStory",true,false) as FMOpeningStory)
+				story.begin_chamber(previous)
+			if not resume and not report:
+				story.follow(previous)
 			_clear_screen()
 			_set_retail_duel_mode(true)
 			var aspect := AspectRatioContainer.new()
@@ -1241,8 +1390,8 @@ func _present_campaign_response(result: Dictionary, resume := false, after_defea
 			else:
 				story.advance.connect(_choose_campaign)
 			story.deck_requested.connect(_campaign_deck)
-			story.return_requested.connect(_show_studio if _uses_studio() else _load_profile)
-			story.save_requested.connect(_confirm_saved_story)
+			story.return_requested.connect(_show_studio if _uses_studio() else _load_profile.bind(0,"slide" if story.staged else ""))
+			story.save_requested.connect(_ask_memory_card.bind(true) if story.staged else _confirm_saved_story)
 			return
 		story.free()
 	if phase == "duel" and typeof(nested) == TYPE_DICTIONARY:
@@ -1316,13 +1465,29 @@ func _campaign_deck(desktop := false) -> void:
 			list.sound = sound
 			list.desktop_requested.connect(func():
 				list.tree_exited.connect(_campaign_deck.bind(true),CONNECT_ONE_SHOT|CONNECT_DEFERRED))
+			list.closed.connect(_deck_closed)
 			add_child(list)
+			_update_music()
 			return
 		list.free()
 	var dialog := preload("res://controls/campaign_deck.gd").new()
 	dialog.configure(campaign_state,cache_dir,retail_ui,_duel_definition,save)
 	add_child(dialog)
 	dialog.popup_centered()
+
+
+## Back to the page that opened the deck.
+func _deck_closed() -> void:
+	_update_music.call_deferred()
+	var grid := screen_host.find_child("FreeDuelFramebuffer",true,false)
+	if grid:
+		grid.resume()
+	elif is_instance_valid(retail_main_menu) and retail_main_menu.is_inside_tree() and retail_main_menu.profile:
+		_load_profile(2,"fade")
+	else:
+		var story := screen_host.find_child("OpeningStory",true,false) as FMOpeningStory
+		if story:
+			story.resume()
 
 
 func _show_campaign_location() -> void:
@@ -1494,7 +1659,9 @@ func _choose_campaign(choice_id: String) -> void:
 			pages = "won"+current.trim_prefix("match")
 	if FMCampaignPages.GROUPS.has(pages):
 		var intro := FMOpeningStory.new()
+		intro.staged = story_steps
 		if intro.configure(cache_dir,{"node":{"id":"native:story-v2:"+pages},"profile_name":campaign_state.profile_name,"completed_nodes":campaign_state.get("completed_nodes",[]),"rescued":campaign_state.get("rescued",false),"available_choices":[{"id":choice_id}]}):
+			intro.follow(screen_host.find_child("OpeningStory",true,false) as FMOpeningStory)
 			_clear_screen()
 			_set_retail_duel_mode(true)
 			var aspect := AspectRatioContainer.new()
@@ -1518,12 +1685,12 @@ func _prepare_campaign_choice(choice_id: String) -> void:
 	if campaign_state.get("campaign_id")=="native:story-v2" and choice_id!="loaner":
 		for choice in campaign_state.available_choices:
 			if choice.id==choice_id and choice.kind=="duel" and choice.unlocked:
-				_preduel_deck(choice_id,choice.opponent_id)
+				_preduel_deck(choice_id)
 				return
 	_commit_campaign_choice(choice_id)
 
 
-func _preduel_deck(choice_id: String, opponent: String) -> void:
+func _preduel_deck(choice_id: String) -> void:
 	var list := preload("res://controls/story_deck.gd").new()
 	var path := story_session if not story_session.is_empty() else _campaign_path()
 	var revision := int(campaign_state.revision)
@@ -1544,7 +1711,6 @@ func _preduel_deck(choice_id: String, opponent: String) -> void:
 	list.name = "BattlePreparation"
 	list.sound = sound
 	screen_host.add_child(list)
-	sound.score(sound.duel_score(opponent))
 
 
 func _commit_campaign_choice(choice_id: String) -> void:

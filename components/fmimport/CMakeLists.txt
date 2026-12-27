@@ -4,6 +4,7 @@ project(fmimport VERSION 0.5.0 LANGUAGES CXX)
 
 add_library(fmimport STATIC
     src/importer.cpp
+    src/movie.cpp
     src/music.cpp
 )
 add_library(fmimport::fmimport ALIAS fmimport)

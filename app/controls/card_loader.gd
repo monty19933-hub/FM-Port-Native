@@ -153,7 +153,7 @@ func press(button: String) -> void:
 				_leave("cancelled")
 		Step.REFUSED:
 			if button in ["cross","circle"]:
-				if sound: sound.cue("ok")
+				if sound: sound.cue("flip")
 				_leave("failed")
 
 

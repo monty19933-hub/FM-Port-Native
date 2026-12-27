@@ -16,6 +16,13 @@ var sheet := PackedInt32Array()
 var waiting := false
 var debit := 0
 var payment_step := 0
+## The pointer glides to the next digit in eight fields.
+const TRAVEL := 8
+const REPEAT := [23,4]
+var way := 0
+var step := 0
+var wait := 0
+var pad := FMHeldPad.new()
 
 # WA panel sprites and the 256-position rotating pointer. The card itself
 # is reassembled from the player's cache with the regular large-card raster.
@@ -140,6 +147,18 @@ func configure(cache: String, catalog: Array, progress: Dictionary) -> bool:
 
 func _ready() -> void:
 	grab_focus()
+	FMPageCurtain.rise(self)
+
+
+func _leaving() -> bool:
+	var curtain := FMPageCurtain.over(self)
+	return curtain!=null and curtain.leaving
+
+
+func _close() -> void:
+	_cue("cancel")
+	pad.drop()
+	FMPageCurtain.fall(self).finished.connect(closed.emit)
 
 
 func _number(value: String, x: int, y: int) -> void:
@@ -203,7 +222,10 @@ func _card_back() -> void:
 func _pointer(tick: int) -> void:
 	var r := raster
 	var frame := ((tick+1)/5)%4
-	var x := 168+16*cursor
+	# The arrows follow the pointer one field behind it.
+	var from := 168+16*(cursor-way)
+	var x := from+2*way*maxi(0,step-1)
+	var turn := from+2*way*step
 	var down: int = [208,160,192,160][frame]
 	var up: Array = [[32,200],[112,176],[112,224],[112,176]][frame]
 	var side: int = [176,160,192,160][frame]
@@ -221,7 +243,7 @@ func _pointer(tick: int) -> void:
 	if quad.is_empty():
 		quad = [-13,-13,19,-13,-13,19,19,19]
 	for i in 4:
-		t.append_array([x+8+quad[i*2],112+quad[i*2+1],16+(i&1)*31,128+(i>>1)*31,128])
+		t.append_array([turn+8+quad[i*2],112+quad[i*2+1],16+(i&1)*31,128+(i>>1)*31,128])
 	r._triangle(t,1,6,11)
 	r._triangle(t,6,11,16)
 	r.additive = false
@@ -275,6 +297,8 @@ func _process(delta: float) -> void:
 	var frames := int(elapsed)-from
 	if not frames:
 		return
+	for i in mini(frames,200):
+		_steer()
 	if debit>0:
 		for i in mini(frames,200):
 			debit -= maxi(1,debit/payment_step)
@@ -295,15 +319,45 @@ func _cue(key: String) -> void:
 		sound.cue(key)
 
 
+## Held directions: the pointer glides on, a digit repeats.
+func _steer() -> void:
+	if way:
+		step += 1
+		if step<TRAVEL:
+			return
+		way = 0
+		step = 0
+	if _leaving() or waiting or debit>0 or not item.is_empty():
+		return
+	var held := pad.held()
+	if held.x:
+		_glide(held.x)
+	elif held.y:
+		wait -= 1
+		if wait<=0:
+			wait = REPEAT[1]
+			_move(0,-held.y)
+
+
+func _glide(side: int) -> void:
+	if way or cursor+side<0 or cursor+side>7:
+		return
+	cursor += side
+	way = side
+	step = 0
+	_cue("mark")
+
+
 func _move(dx: int, dy: int) -> void:
 	if not item.is_empty():
 		if dy and item.id not in owned:
 			selected = 1-selected
+			_cue("move")
 	elif dx:
-		cursor = clampi(cursor+dx,0,7)
-	else:
+		_glide(dx)
+	elif not way:
 		_digit(posmod(int(digits[cursor])+dy,10))
-	_cue("move")
+		_cue("ok")
 
 
 func _digit(value: int) -> void:
@@ -313,14 +367,14 @@ func _digit(value: int) -> void:
 func _accept() -> void:
 	if item.is_empty():
 		if not codes.has(digits):
-			_cue("cancel")
+			_cue("error")
 			return
 		item = codes[digits]
 		sheet.clear()
 	elif selected or item.id in owned:
 		_reset_preview()
 	elif int(item.starchip_cost)>balance:
-		_cue("cancel")
+		_cue("error")
 		return
 	else:
 		waiting = true
@@ -332,7 +386,7 @@ func _accept() -> void:
 func purchased(response: Dictionary) -> void:
 	waiting = false
 	if not response.ok:
-		_cue("cancel")
+		_cue("error")
 		return
 	debit = balance-int(response.star_chips)
 	balance = int(response.star_chips)
@@ -342,25 +396,26 @@ func purchased(response: Dictionary) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if not event.is_pressed() or waiting or debit>0:
+	var next := pad.feed(event)
+	if not event.is_pressed() or waiting or debit>0 or _leaving():
 		return
 	accept_event()
+	if next:
+		wait = REPEAT[0]
+		_move(next.x,-next.y)
+		_render()
+		return
+	if way and not event is InputEventMouseButton:
+		return
 	var key: int = event.keycode if event is InputEventKey else KEY_NONE
 	if event.is_action_pressed("ui_cancel") or key==KEY_Z:
 		if item.is_empty():
-			closed.emit()
+			_close()
 			return
+		_cue("cancel")
 		_reset_preview()
 	elif event.is_action_pressed("ui_accept") or key==KEY_X:
 		_accept()
-	elif event.is_action_pressed("ui_up",true):
-		_move(0,1)
-	elif event.is_action_pressed("ui_down",true):
-		_move(0,-1)
-	elif event.is_action_pressed("ui_left",true):
-		_move(-1,0)
-	elif event.is_action_pressed("ui_right",true):
-		_move(1,0)
 	elif event is InputEventKey and event.unicode>=48 and event.unicode<=57 and item.is_empty():
 		_digit(event.unicode-48)
 		cursor = mini(cursor+1,7)
@@ -369,11 +424,13 @@ func _gui_input(event: InputEvent) -> void:
 		var p: Vector2 = event.position*Vector2(320,240)/size
 		if p.y>=88 and p.y<136 and p.x>=168 and p.x<296 and item.is_empty():
 			cursor = int(p.x-168)/16
+			way = 0
+			step = 0
 			if p.y<104 or p.y>=120:
 				_move(0,1 if p.y<104 else -1)
 		elif p.y>=152 and p.y<216 and p.x>=152:
 			if item.is_empty() and p.x>=222:
-				closed.emit()
+				_close()
 				return
 			selected = int(not item.is_empty() and p.y>=190)
 			_accept()

@@ -30,6 +30,8 @@ func _run() -> void:
 	OS.set_environment("FM_TEST_OUTPUT_DIR",out)
 	OS.set_environment("FM_SETTINGS_FILE",out.path_join("settings.json"))
 	app = load("res://main.tscn").instantiate()
+	# Its own test covers the fades and walks between the pages.
+	app.story_steps = false
 	root.add_child(app)
 	await process_frame
 	app.sound.muted = true

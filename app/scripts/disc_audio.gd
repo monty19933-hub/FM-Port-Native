@@ -1,29 +1,28 @@
 class_name FMDiscAudio
 extends Node
 
-# Offsets and pitch registers traced on SPU channels 20–23, USA SLUS_014.11.
 const SHA := "d6624c01be530b71a128342b89ad267e3e0463a8cabf27e644eb7b544af7e904"
+# Numbers in the disc's own table, which also holds each effect's level,
+# tuning, longest run and claim on the four effect voices.
 const CUES := {
-	"move":[0xe6a0,1024], "ok":[0xf610,1024], "inspect":[0x35240,1057],
-	"mark":[0xc000,1057], "flip":[0x154b0,1057], "deal":[0x10860,1024],
-	"summon":[0x154b0,839], "page":[0xc740,1057],
-	"attack":[0x17cd0,1024], "counter":[0x15a90,1024], "impact":[0x31960,645],
-	"circle":[0x1000,1024], "flames":[0x5060,1024], "vanish":[0x67f0,1024],
-	"altar":[0x36200,1149], "materialize":[0x2bfa0,724],
-	# From the disc's sound table: note 36 is pitch 1024.
-	"cancel":[0x10860,1024], "error":[0x125a0,1825], "view":[0x10860,2580],
-	"sort":[0xc000,1057], "confirm":[0xc740,1057],
-	"approach":[0x13fe0,1534], "whirl":[0x29f40,1024], "fuse":[0x2bfa0,1024],
-	"empower":[0x24120,1024], "reject":[0x2dd50,1024], "heal":[0x19ed0,1024],
-	"land":[0x1cf30,1024], "blaze":[0x2fa50,813], "swords":[0x3b570,1024], "bind":[0x37870,1024],
-	"reveal":[0x330f0,1024], "sweep":[0x2bfa0,1825], "gust":[0x3c9c0,1024], "glyph":[0x3a380,1722],
-	"bolt":[0x219e0,1024], "snare":[0x26490,1024]
+	"move":6, "ok":7, "cancel":8, "error":9, "view":30, "sort":47, "mark":47, "page":48, "confirm":48,
+	"inspect":52, "lift":50, "turn":49, "settle":51, "step":53, "flip":11, "summon":12, "deal":8, "type":41, "leave":45, "approach":10, "attack":16, "counter":13, "impact":27,
+	"circle":0, "flames":1, "vanish":2, "altar":31, "materialize":38, "whirl":24, "fuse":25,
+	"empower":22, "reject":26, "heal":20, "land":19, "blaze":28, "swords":35, "bind":33,
+	"reveal":29, "sweep":32, "gust":36, "glyph":34, "bolt":21, "snare":23
 }
 const PREDICT := [[0,0],[60,0],[115,-52],[98,-55],[122,-60]]
+# Fields per second, and the level that music and effects share: the sound
+# chip's full scale, turned down for a computer's speakers.
+const FIELDS := 59.826
+const MIX := -6.0
 var samples := {}
+var rules := {}
 var voices: Array[AudioStreamPlayer] = []
+# What each voice played last: [effect, claim, group and limit].
+var held := [[-1,0,0],[-1,0,0],[-1,0,0],[-1,0,0]]
 var voice := 0
-var pulse_voice := -1
+var fade := 0.0
 var music := AudioStreamPlayer.new()
 var folder := ""
 const FALLBACK := {0:"menu",10:"city",12:"palace",15:"ground",24:"invasion",27:"heishin",32:"duel"}
@@ -41,18 +40,15 @@ var muted := false
 func _ready() -> void:
 	add_child(music)
 	set_process(false)
-	music.volume_db = -9
+	music.volume_db = MIX
 	for i in 4:
 		var output := AudioStreamPlayer.new()
 		add_child(output)
-		output.volume_db = -8
 		voices.append(output)
 
 
 func stop_all() -> void:
-	pulse_voice = -1
-	music.stop()
-	music.stream = null
+	_silence()
 	for output in voices:
 		output.stop()
 		output.stream = null
@@ -80,11 +76,41 @@ func configure(cache: String, silent: bool, helper := "") -> void:
 	if not FileAccess.file_exists(file) or FileAccess.get_sha256(file)!=SHA:
 		return
 	var bank := FileAccess.get_file_as_bytes(file)
+	var table := effects(bank)
 	for key in CUES:
-		samples[key] = decode(bank,CUES[key][0],CUES[key][1])
+		var e: PackedInt32Array = table[CUES[key]]
+		rules[key] = e
+		samples[key] = decode(bank,e[0],e[1],e[2])
 
 
-static func decode(bank: PackedByteArray, start: int, pitch: int) -> AudioStreamWAV:
+## The Library, story, menu and duel groups of the effect bank: number -> [start,
+## pitch, fields, level, claim, group and limit].
+static func effects(bank: PackedByteArray) -> Dictionary:
+	var result := {}
+	for group in [3,2,0,1]:
+		var start := 0x1000+2048*bank.decode_u16(0x800+8*group)
+		var head := start+2048*ceili(bank.decode_u32(0x804+8*group)/2048.0)
+		for i in bank.decode_u32(head):
+			var number := bank.decode_u16(head+8+2*i)
+			if number==0xffff:
+				continue
+			var e := head+416+8*i
+			result[number] = PackedInt32Array([start+16*bank.decode_u16(e+6),pitch(bank[e+5],bank[e+4]),
+				4*bank[e+1],bank[e],bank[e+2],bank[e+3]])
+	return result
+
+
+static func pitch(note: int, fine: int) -> int:
+	# Only one of the USA tunings differs from nearest rounding.
+	return 1583 if note==43 and fine==70 else roundi(1024.0*pow(2.0,(note-36+fine/128.0)/12.0))
+
+
+## One recording as the sound chip plays it, for at most the given fields.
+## The chip's interpolation softens every sample with its neighbours; doing
+## that here leaves only the straight line between them to the mixer.
+static func decode(bank: PackedByteArray, start: int, tuning: int, fields := 0) -> AudioStreamWAV:
+	var rate := 44100.0*tuning/4096
+	var most := bank.size() if fields<=0 else ceili(rate*fields/FIELDS)
 	var pcm := PackedByteArray()
 	var prev := 0
 	var prev2 := 0
@@ -94,46 +120,66 @@ static func decode(bank: PackedByteArray, start: int, pitch: int) -> AudioStream
 		for i in 28:
 			var nibble := (bank[block+2+(i>>1)]>>((i&1)*4))&15
 			var raw := ((nibble-16 if nibble>=8 else nibble)<<12)>>shift
-			var sample := clampi(raw+((prev*coef[0]+prev2*coef[1]+32)>>6),-32768,32767)
-			pcm.append(sample&255)
-			pcm.append((sample>>8)&255)
+			var sample := clampi(raw+((prev*coef[0])>>6)+((prev2*coef[1])>>6),-32768,32767)
+			var soft := (prev2*4808+prev*22964+sample*4872)>>15
+			pcm.append(soft&255)
+			pcm.append((soft>>8)&255)
 			prev2 = prev
 			prev = sample
-		if bank[block+1]&1:
+		if bank[block+1]&1 or pcm.size()>=2*most:
 			break
+	if pcm.size()>2*most:
+		pcm.resize(2*most)
 	var sound := AudioStreamWAV.new()
 	sound.format = AudioStreamWAV.FORMAT_16_BITS
-	sound.mix_rate = roundi(44100.0*pitch/4096)
+	sound.mix_rate = roundi(rate)
 	sound.data = pcm
 	return sound
 
 
 func cue(key: String) -> void:
-	play_sample(samples.get(key))
+	if samples.has(key):
+		var e: PackedInt32Array = rules[key]
+		play_sample(samples[key],e[3],CUES[key],e[4],e[5])
 
 
-# The seal flames and defeat pillars retrigger one voice rather than
-# layering many copies. Keep the other voices available for both models.
-func pulse(key: String, first: bool) -> void:
-	play_sample(samples.get(key),50 if key=="vanish" else 100,true,first)
-
-
-func play_sample(sample: AudioStreamWAV, level := 100, repeating := false, first := false) -> void:
+func play_sample(sample: AudioStreamWAV, level: int, number: int, claim := 0, group := 16) -> void:
 	if muted or not sample or level<=0 or DisplayServer.get_name()=="headless":
 		return
-	if repeating and (first or pulse_voice<0):
-		pulse_voice = voice
-		voice = (voice+1)%voices.size()
-	if not repeating and voice==pulse_voice and voices[voice].playing:
-		voice = (voice+1)%voices.size()
-	var channel := pulse_voice if repeating else voice
+	var channel := _choose(number,claim,group)
+	if channel<0:
+		return
+	held[channel] = [number,claim,group]
 	var output := voices[channel]
-	# Unity relative to the menu mix. USA L/R sweep control = level*128-1.
-	output.volume_db = -8.0+linear_to_db((clampi(level,1,127)*128-1)/12799.0)
+	# Voice volume register = level*128-1, of 16384.
+	output.volume_db = MIX+linear_to_db((clampi(level,1,127)*128-1)/16384.0)
 	output.stream = sample
 	output.play()
-	if not repeating:
-		voice = (voice+1)%voices.size()
+
+
+## The supplied driver's order: the voice of the same family, then the voice
+## still playing this effect as often as allowed, then the next free voice,
+## then the next one with no stronger claim. Otherwise nothing is played.
+func _choose(number: int, claim: int, group: int) -> int:
+	if group&15:
+		for i in 4:
+			if held[i][2]&15==group&15:
+				voice = i
+				return i
+	if group>>4:
+		var count := 0
+		for i in 4:
+			count += int(voices[i].playing and held[i][0]==number)
+			if count==group>>4:
+				voice = i
+				return i
+	for busy in 2:
+		for i in 4:
+			var at := (voice+i)&3
+			if (held[at][1]<=claim) if busy else not voices[at].playing:
+				voice = (at+1)&3
+				return at
+	return -1
 
 
 # F8 0D in the supplied campaign script carries an opponent byte, two
@@ -194,12 +240,29 @@ static func _render_song(helper: String, cache: String, key: int, path: String) 
 	return wav
 
 
-func _process(_delta: float) -> void:
-	if not worker or worker.is_alive():
+func _silence() -> void:
+	fade = 0.0
+	music.stop()
+	music.stream = null
+	music.volume_db = MIX
+
+
+func _process(delta: float) -> void:
+	if fade>0:
+		fade -= delta*FIELDS/16
+		if fade>0:
+			music.volume_db = MIX+linear_to_db(fade)
+		else:
+			_silence()
+			_play_requested()
+	if not worker:
+		set_process(fade>0)
+		return
+	if worker.is_alive():
 		return
 	var wav: AudioStreamWAV = worker.wait_to_finish()
 	worker = null
-	set_process(false)
+	set_process(fade>0)
 	if wav:
 		if songs.size()>=3:
 			songs.erase(songs.keys()[0])
@@ -212,18 +275,21 @@ func _process(_delta: float) -> void:
 func score(key: int) -> void:
 	if key==track:
 		return
-	music.stop()
-	music.stream = null
 	track = key
+	# A song leaves over 16 fields before the next one is started.
+	if music.playing and fade<=0:
+		fade = 1.0
+		set_process(true)
 	_play_requested()
 
 
 func _play_requested() -> void:
-	if track<0 or track>56 or muted or music.playing or folder.is_empty() or DisplayServer.get_name()=="headless":
+	if track<0 or track>56 or muted or folder.is_empty() or (music.playing and fade<=0) or DisplayServer.get_name()=="headless":
 		return
 	if songs.has(track):
-		music.stream = songs[track]
-		music.play()
+		if not music.playing:
+			music.stream = songs[track]
+			music.play()
 		return
 	if not importer.is_empty() and not failed.has(track):
 		if worker:
@@ -236,7 +302,7 @@ func _play_requested() -> void:
 			return
 		worker = null
 		failed[track] = true
-	if not FALLBACK.has(track):
+	if music.playing or not FALLBACK.has(track):
 		return
 	var path := folder.path_join(str(FALLBACK[track])+".wav")
 	if not FileAccess.file_exists(path):
@@ -251,6 +317,7 @@ func _play_requested() -> void:
 
 func toggle() -> void:
 	muted = not muted
+	_silence()
 	for output in voices:
 		output.stop()
 	var resume := track

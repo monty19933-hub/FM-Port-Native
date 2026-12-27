@@ -107,6 +107,9 @@ func _run() -> void:
 	app._show_retail_main_menu()
 	await screen("menu")
 	app._show_retail_name_entry()
+	# The page comes out of the dark. Both looks are black before that.
+	app.find_child("RetailNameEntry",true,false).settle()
+	app.find_child("RetailNameEntry",true,false).refresh_graphics()
 	await screen("name-prompt")
 	app.find_child("RetailNameEntry",true,false).dismiss_prompt()
 	app.find_child("RetailNameEntry",true,false).insert_character("K")

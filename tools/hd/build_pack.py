@@ -736,7 +736,9 @@ class Builder:
 
 def merge(out):
     index = {}
-    for path in sorted(glob.glob(os.path.join(out, "part-*.json"))):
+    # A single job has already written the whole index itself.
+    whole = [os.path.join(out, "index.json")]
+    for path in sorted(glob.glob(os.path.join(out, "part-*.json"))) or whole:
         with open(path) as handle:
             index.update(json.load(handle)["textures"])
     with open(os.path.join(out, "index.json.new"), "w") as handle:

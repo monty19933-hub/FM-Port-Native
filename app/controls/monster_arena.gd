@@ -66,6 +66,10 @@ var shot_end := FINISH.END
 const WARP := preload("res://controls/arena_refraction.gd")
 var measured_pair := false
 var camera_space := Transform3D.IDENTITY
+## The middle of the picture, and the lights of the LIBRARY: the level in
+## the dark, then one level for each of the three directions.
+var aim := Vector2i(160,120)
+var lamps := PackedInt32Array()
 const INTRO := 267
 const REVEAL := 220
 var sweep_cache := {}
@@ -1338,7 +1342,7 @@ func _draw_model(slot: int, clip: int, tick: float, calibrated := false, pan := 
 		if pan==-2:
 			var p := (view[rig.owners[i]]*rig.vertices[i]).floor()
 			var scale := _perspective(int(p.z))
-			coords[i] = Vector3(160+(int(p.x)*scale >> 16),120+(int(p.y)*scale >> 16),p.z)
+			coords[i] = Vector3(aim.x+(int(p.x)*scale >> 16),aim.y+(int(p.y)*scale >> 16),p.z)
 		else:
 			var pos := positions[i]
 			if not calibrated:
@@ -1346,6 +1350,10 @@ func _draw_model(slot: int, clip: int, tick: float, calibrated := false, pan := 
 			var projected := camera*Vector4(pos.x,pos.y,pos.z,1)
 			var distance := maxf(1,projected.z)
 			coords[i] = Vector3(roundf(projected.x/distance),roundf(projected.y/distance),projected.z)
+		if not lamps.is_empty():
+			var e := (light[rig.owners[i]]*rig.normals[i]).floor().max(Vector3.ZERO)
+			shades[i] = mini(255,lamps[0]+((int(e.x)*lamps[1]+int(e.y)*lamps[2]+int(e.z)*lamps[3])>>12))
+			continue
 		shades[i] = _model_light(light[rig.owners[i]],rig.normals[i],128 if fade<0 else fade)
 	if (reveal and pan!=-2) or pan>=0:
 		var target := Vector2(148,108)

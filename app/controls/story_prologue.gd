@@ -45,7 +45,7 @@ func accept(st: FMOpeningStory) -> bool:
 		elapsed = _cue()+64
 		return present(st,int(elapsed))
 	if st.sound:
-		st.sound.cue("page")
+		st.sound.cue("flip")
 	# Phase advances through a wait, but a new illustration resets it.
 	match stage:
 		0: phase = (tick-1)%128

@@ -417,11 +417,7 @@ func _sample_info(index: int) -> Vector3i:
 		if data[offset]>>4>4 or data[offset+1]>7:
 			break
 		if data[offset+1]==7 and data[offset+2]==119:
-			var pitch := roundi(1024.0*pow(2.0,(note-36+fine/128.0)/12.0))
-			# Only one of the 49 USA tunings differs from nearest rounding.
-			if note==43 and fine==70:
-				pitch = 1583
-			return Vector3i(start,offset+16,pitch)
+			return Vector3i(start,offset+16,FMDiscAudio.pitch(note,fine))
 	return Vector3i.ZERO
 
 
@@ -436,5 +432,10 @@ func sample_audio(index: int) -> AudioStreamWAV:
 		return null
 	if not _pcm.has(index):
 		var info := _sample_info(index)
-		_pcm[index] = FMDiscAudio.decode(data.slice(info.x,info.y),0,info.z) if info.z else null
+		_pcm[index] = FMDiscAudio.decode(data.slice(info.x,info.y),0,info.z,4*data[0x701a1+8*index]) if info.z else null
 	return _pcm[index]
+
+
+## Its claim on a voice, then its group and limit.
+func sample_rule(index: int) -> Vector2i:
+	return Vector2i(data[0x701a2+8*index],data[0x701a3+8*index])

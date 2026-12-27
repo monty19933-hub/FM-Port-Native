@@ -12,10 +12,11 @@ static func level(band: int, field: int, leaving: bool) -> int:
 	return clampi(8*(field-14+edge) if leaving else 255-8*(field-edge),0,255)
 
 
-## `field` counts from the start of the change.
-static func apply(r: FMDuelRaster, field: int, leaving: bool) -> void:
+## `field` counts from the start of the change. `least` keeps a page that is
+## already dark from lighting up again.
+static func apply(r: FMDuelRaster, field: int, leaving: bool, least := 0) -> void:
 	for band in 30:
-		var ink := (level(band,field,leaving)>>3)*1057
+		var ink := (maxi(least,level(band,field,leaving))>>3)*1057
 		if ink==0:
 			continue
 		if r.hd:

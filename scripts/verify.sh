@@ -287,6 +287,7 @@ if [ -f "$repo_root/app/project.godot" ]; then
     if [ "$only_graphical" != 1 ]; then
       start_check model FM_MONSTER_OK 600 monster_smoke
       start_check frames FM_STORY_FRAMES_OK 0 story_frames_smoke
+      start_check stage FM_STORY_STAGE_OK 0 story_stage_smoke
       start_check story FM_PACK_CAMPAIGN_OK 600 pack_campaign_smoke
       start_check duel FM_DUEL_RASTER_OK 600 duel_raster_smoke
       start_check rows FM_RASTER_ROWS_OK 0 raster_rows_smoke
@@ -307,6 +308,8 @@ if [ -f "$repo_root/app/project.godot" ]; then
       for part in start menus win options; do
         start_check "controller-$part" FM_CONTROLLER_OK 0 controller_smoke "--part=$part"
       done
+      start_check menu FM_MENU_OK 0 menu_smoke
+      start_check opening FM_OPENING_OK 0 opening_smoke
       # Whole 2P DUELs played with the buttons of both players.
       for seed in 3 9 11; do
         start_check "versus-$seed" FM_VERSUS_OK 0 versus_smoke "--seeds=$seed"
@@ -354,7 +357,7 @@ if [ -f "$repo_root/app/project.godot" ]; then
         "$godot_bin" "${in_front[@]}" --audio-driver Dummy --resolution 1280x960 --path "$repo_root/app" \
         --log-file "$ui_verify_dir/hd-option.log" --script res://tests/hd_option_smoke.gd -- "${no_prompt[@]}"
       verify_godot_log "$ui_verify_dir/hd-option.log" FM_HD_OPTION_OK
-      for group in menus:3 duel:10.5 combine:16 story:10.5 versus:15 arena:38; do
+      for group in menus:3 moving:16 duel:10.5 combine:16 story:10.5 versus:15 arena:38; do
         use_home "hd-${group%%:*}"
         "$godot_bin" "${in_front[@]}" --audio-driver Dummy --resolution 640x480 --path "$repo_root/app" \
           --log-file "$ui_verify_dir/hd-${group%%:*}.log" --script res://tests/hd_parity.gd -- "--group=${group%%:*}" "--limit=${group#*:}" "${no_prompt[@]}"

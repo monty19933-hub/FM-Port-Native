@@ -89,7 +89,7 @@ func _run() -> void:
 	target.size = holder.size
 	holder.add_child(target)
 	catalog = JSON.parse_string(FileAccess.get_file_as_string(cache.path_join("catalog/cards.json"))).cards
-	var groups := {"duel":duel,"combine":combining,"story":story,"menus":menus,"arena":arena,"versus":versus}
+	var groups := {"duel":duel,"combine":combining,"story":story,"menus":menus,"arena":arena,"versus":versus,"moving":moving}
 	var chosen := option("group")
 	for name in groups:
 		if chosen.is_empty() or chosen==name:
@@ -326,6 +326,155 @@ func arena() -> void:
 
 ## 2P DUEL and TRADE: the table from every side, cards on the move, spells
 ## and traps, the pages before and after a duel, and the exchange.
+## The signs before the opening movie, then the moving pages of the profile
+## menu, at chosen fields.
+## The page for a name: its boxes, the cursor, flying and breaking letters.
+func naming() -> void:
+	var assets := FMPrivateRetailAssets.new()
+	assets.open(cache)
+	var page := FMRetailNameEntry.new()
+	page.configure(assets)
+	root.add_child(page)
+	page.set_process(false)
+	page.hide()
+	var watch := func(name: String, fields: Array) -> void:
+		var clock := 0
+		for stop in fields:
+			while clock<stop:
+				page.advance()
+				clock += 1
+			quietly(page._redraw_frame)
+			await sample("page-name-%s-%d"%[name,stop],page._frame)
+	page.arrive()
+	await watch.call("rise",[12,30,54,62])
+	page.press("confirm")
+	await watch.call("ask",[6,16])
+	page.walk(Vector2i.DOWN)
+	await watch.call("glide",[4,9])
+	page.press("confirm")
+	await watch.call("type",[3,7,10,16])
+	page.move_caret(-1)
+	page.press("confirm")
+	await watch.call("break",[10,16,24,40])
+	page.press("start")
+	await watch.call("end",[4,9])
+	page.press("confirm")
+	await watch.call("push",[4,18,40])
+	page.press("confirm")
+	await watch.call("yes",[8,16,40])
+	page.queue_free()
+
+
+func moving() -> void:
+	var opening := FMOpeningMovie.new()
+	opening.cache_dir = cache
+	quietly(opening._paint_signs)
+	for scene in [["in",13],["in",20],["mix",3],["mix",9],["mix",16],["out",9]]:
+		await sample("page-sign-%s-%d"%scene,opening.frames[scene])
+	opening.free()
+	var album := preload("res://controls/library_screen.gd").new()
+	var all := catalog.map(func(card): return card.id)
+	album.configure({"starting_deck":all.slice(0,40),"rewards":all.slice(100,240),"inventory":all.slice(0,150)},cache,catalog)
+	var watch := func(name: String, fields: Array) -> void:
+		var clock := 0
+		for stop in fields:
+			while clock<stop:
+				album.advance()
+				clock += 1
+			quietly(album._draw)
+			await sample("page-library-%s-%d"%[name,stop],album.raster.image())
+	album._enter(album.Screen.GRID)
+	await watch.call("grid",[1,9,17])
+	album._walk("down")
+	await watch.call("walk",[2,5])
+	album.mark(34)
+	await watch.call("mark",[1])
+	album._open_card()
+	await watch.call("card",[4,14,24,40,52,70,90,170])
+	album._loaded()
+	album._open_room()
+	if check_room(album):
+		await watch.call("room",[1,8,20,60,130])
+		album._press("circle")
+		await watch.call("return",[4,12])
+	album.mode = album.Screen.CARD
+	album.since = 170
+	album._press("circle")
+	await watch.call("back",[3,12,24,36,50])
+	album._loaded()
+	album.free()
+	var deck := all.slice(0,20)+all.slice(330,350)
+	var list := preload("res://controls/story_deck.gd").new()
+	list.configure({"starting_deck":deck,"equipped_deck":deck,"rewards":all.slice(40,70)},cache,catalog,Callable(),Callable())
+	var run := func(name: String, fields: Array) -> void:
+		var clock := 0
+		for stop in fields:
+			while clock<stop:
+				list.advance()
+				clock += 1
+			quietly(list._draw)
+			await sample("page-deck-%s-%d"%[name,stop],list.raster.image())
+	await run.call("open",[4,30,60])
+	list._change_side()
+	await run.call("side",[4,9,20])
+	list._accept()
+	await run.call("send",[2,8,14,40])
+	list._inspect()
+	await run.call("card",[10,24,40,100])
+	list._close_card()
+	await run.call("close",[8,20,60])
+	list._exit()
+	await run.call("short",[6,30])
+	list.free()
+	for saving in [false,true]:
+		var box := FMSaveBox.new()
+		box.configure(cache,saving,func(): return {"ok":true})
+		var clock := 0
+		for stop in [4,12,30,60]:
+			while clock<stop:
+				box.advance()
+				clock += 1
+			quietly(box.box._draw_box)
+			await sample("page-box%d-%d"%[int(saving),stop],box.box.raster.image())
+		box.free()
+	await naming()
+	var password := preload("res://controls/password_screen.gd").new()
+	password.configure(cache,catalog,{"star_chips":120})
+	password._glide(1)
+	password._process(0.09)
+	quietly(password._render)
+	await sample("page-password",password.raster.image())
+	password.free()
+	var grid := preload("res://controls/free_duel_grid.gd").new()
+	var rivals := []
+	for i in range(1,40):
+		rivals.append({"id":"retail:duelist:%02d"%i,"retail_id":i,"name":"DUELIST %d"%i})
+	grid.configure(cache,rivals,{"unlocked_opponents":rivals.map(func(r): return r.id),"rematch_records":{}})
+	grid.prompt = false
+	grid._start(Vector2i(0,1))
+	for i in 5:
+		grid.advance()
+	quietly(grid._render)
+	await sample("page-free",grid.raster.image())
+	grid.free()
+
+
+## Only record the page. Its own display is not in the window.
+func quietly(draw: Callable) -> void:
+	var before := FMHdPack.survey
+	FMHdPack.survey = true
+	draw.call()
+	FMHdPack.survey = before
+
+
+func check_room(album: Control) -> bool:
+	if album.mode==album.Screen.ROOM:
+		return true
+	printerr("The monster room does not open")
+	failures += 1
+	return false
+
+
 func versus() -> void:
 	var r := FMVersusRaster.new()
 	if not r.open(cache) or not FMTableViews.ready():

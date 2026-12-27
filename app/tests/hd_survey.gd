@@ -260,7 +260,13 @@ func screens() -> void:
 		walk(FMHdScreens.menu(assets,true,i))
 	var entry_screen := FMRetailNameEntry.new()
 	entry_screen.configure(assets)
-	walk(FMHdScreens.name_entry(assets,entry_screen))
+	root.add_child(entry_screen)
+	walk(entry_screen._frame.get_meta("hd"))
+	entry_screen.dismiss_prompt()
+	entry_screen.press("confirm")
+	entry_screen._flying = " "
+	entry_screen._redraw_frame()
+	walk(entry_screen._frame.get_meta("hd"))
 	entry_screen.free()
 	frames = 7+FMRetailMainMenu.PROFILE_FRAGMENTS.size()
 
@@ -307,6 +313,14 @@ func tales() -> void:
 					out._background()
 					out._render()
 					await sample("",out.raster.image())
+				if choices==1:
+					# Eyes and mouths while somebody speaks.
+					out.shown = 0
+					out.blink_due = 30
+					for t in range(16,64,2):
+						out._dialogue_at(t,true)
+						await sample("",out.raster.image())
+					out.dialogue_tick = -1
 			out.free()
 	failures = 0
 

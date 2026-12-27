@@ -5,11 +5,11 @@ extends SceneTree
 class Listener extends FMDiscAudio:
 	var starts := []
 	var missing := false
-	func play_sample(sample: AudioStreamWAV, level := 100, repeating := false, first := false) -> void:
+	func play_sample(sample: AudioStreamWAV, level: int, number: int, claim := 0, group := 16) -> void:
 		var screen := get_parent() as FMDuelScreen
 		starts.append(screen.clips[0].survey+screen._shown_tick)
 		missing = missing or not sample or sample.data.is_empty()
-		super.play_sample(sample,level,repeating,first)
+		super.play_sample(sample,level,number,claim,group)
 
 var ended := false
 

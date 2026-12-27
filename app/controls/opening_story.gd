@@ -157,12 +157,33 @@ var exploration := false
 var destinations := {}
 var greeted_shop := false
 var menu_time := 0.0
+## The bar of every question follows one clock that never starts over.
+static var pulse := 0.0
 var pan_time := 0.0
 var council_layers := {}
 var chamber_light := preload("res://controls/story_light.gd").new()
 var pan_tick := -1
 var scene_code := PackedByteArray()
 var map_profile := ""
+## Play what the original shows between pages and places. Without it every
+## change is immediate, which the tests that only follow the story rely on.
+var staged := false
+var stage: FMStoryStage
+## The file offset of each page's text, or -1.
+var sources: Array[int] = []
+## Set while the picture goes dark at the end of a scene.
+var parting := false
+var _delay := -1
+var _arriving := false
+var _rest: Array[PackedInt32Array] = []
+var _carried := []
+var _carried_for := ""
+# The next place's music waits until its picture appears.
+var _hush := false
+# [location, character] in the scenes up to the prince's escape. Their
+# pictures were drawn with the character in them.
+const EARLY := {1:[0,0],2:[1,2],3:[1,42],4:[1,43],5:[1,44],6:[5,3],7:[5,9],8:[5,6],9:[4,8],10:[4,0],
+	11:[-12,-1],12:[-1,-1],13:[-1,-1],14:[-1,-1],15:[35,-1],16:[3,7],17:[2,5]}
 
 
 ## `cards` finds a card by its id and shows what was won. Without it the
@@ -334,8 +355,10 @@ func configure(cache: String, campaign: Dictionary) -> bool:
 		actor = 18
 		settings = [Vector2i(37,-1),Vector2i(37,-1)]
 		speaker_insets[0] = 1
-		pages.append(_decode(code,[0x1ac5be,0x1ac607,0x1ac63d][junction],""))
-		pages.append(_decode(code,[0x1ac5e5,0x1ac61b,0x1ac673][junction],""))
+		sources.append([0x1ac5be,0x1ac607,0x1ac63d][junction])
+		sources.append([0x1ac5e5,0x1ac61b,0x1ac673][junction])
+		pages.append(_decode(code,sources[0],""))
+		pages.append(_decode(code,sources[1],""))
 	elif scene_id=="temples":
 		if choices.size()<8:
 			return false
@@ -422,12 +445,15 @@ func configure(cache: String, campaign: Dictionary) -> bool:
 					elif art>=0:
 						illustrations[pages.size()] = art
 					pages.append("\n".join(rows.slice(start,start+4)))
+					sources.append(offset)
 					settings.append(Vector2i(group[0],group[1]))
 				if BREAKS.has(offset):
+					sources.append(BREAKS[offset])
 					pages.append(_decode(code,BREAKS[offset],""))
 					settings.append(Vector2i(group[0],group[1]))
 					shop_page = pages.size()
 					pages.append("")
+					sources.append(-1)
 					settings.append(Vector2i(group[0],group[1]))
 	else:
 		var script_pages: Array = SCENES[scene_id]
@@ -435,10 +461,17 @@ func configure(cache: String, campaign: Dictionary) -> bool:
 		for offset in script_pages.slice(1):
 			if scene_id=="guards" and offset==0x1a51ce and "native:story-v2:match7" in campaign.get("completed_nodes",[]):
 				pages.append(_decode(code,0x1a51ba,campaign.profile_name))
+				sources.append(0x1a51ba)
 			pages.append(_decode(code,offset,campaign.profile_name))
+			sources.append(offset)
+		if staged and EARLY.has(actor):
+			_set_early_scene()
 	if scene_id=="shop":
 		shop_page = pages.size()
 		pages.append("")
+		sources.append(-1)
+		if not settings.is_empty():
+			settings.append(settings[0])
 	shop_rows = _decode(code,0x1a0a74,"")+"\n"+_decode(code,0x1a0a7c,"")+"\n"+_decode(code,0x1a0a9a,"")
 	shop.configure(shop_rows,_decode(code,0x1a0ab4,""))
 	shop.save_ok = shop.rows[0]+" "+_decode(code,0x1a15ec,"")
@@ -448,6 +481,9 @@ func configure(cache: String, campaign: Dictionary) -> bool:
 	if scene_id.begins_with("plaza") and choices.size()>1:
 		guest_menu = true
 		pages.append(_guest_rows())
+		sources.append(-1)
+		if not settings.is_empty():
+			settings.append(settings[0])
 	elif scene_id=="city" and choices.size()==5:
 		city = FMCityMap.new()
 		for offset in FMCityMap.NAMES:
@@ -463,9 +499,32 @@ func configure(cache: String, campaign: Dictionary) -> bool:
 			return false
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_arriving = staged and scene_id!="prologue"
+	if _arriving:
+		shown = 0
 	_background()
 	_render()
 	return true
+
+
+# The same pictures as a location with a character in front, who can then
+# blink, speak and walk like everyone later in the story.
+func _set_early_scene() -> void:
+	for i in pages.size():
+		var place := Vector2i(EARLY[actor][0],EARLY[actor][1])
+		if scene_id=="hall":
+			place = Vector2i(-13,-1 if i==0 else 6)
+		elif scene_id=="servant" and i==0:
+			place.y = -1
+		settings.append(place)
+		if actor in [12,13,14]:
+			illustrations[i] = actor-10
+		if INSETS.has(scene_id):
+			var at := i
+			if scene_id=="guards" and pages.size()>INSETS.guards.size() and i>=3:
+				at -= 1
+			if INSETS[scene_id][at]>=0:
+				speaker_insets[i] = INSETS[scene_id][at]
 
 
 func begin_chamber(previous: FMOpeningStory) -> void:
@@ -473,6 +532,7 @@ func begin_chamber(previous: FMOpeningStory) -> void:
 		return
 	if not ChamberCut.ENTER.has(scene_id) or previous.settings[previous.page].x!=17:
 		return
+	_arriving = false
 	chamber_cut = ChamberCut.new()
 	chamber_cut.enter(self,previous)
 
@@ -481,6 +541,7 @@ func begin_city(escaped := false, returned := false) -> void:
 	if not city or (city.ruined and not (returned and temple_menu and city.world==3)):
 		return
 	_iris_city = true
+	_arriving = false
 	if city.ruined:
 		# The last room of the time shift fades before the first view
 		# of the Shrine of Glory. The cursor is already checkpointed.
@@ -593,6 +654,282 @@ func _finish_prologue() -> void:
 	locked = true
 	set_process(false)
 	advance.emit(choices[0].id)
+
+
+func _ready() -> void:
+	if _arriving:
+		_arriving = false
+		_open_scene()
+
+
+func _source(view: int) -> int:
+	return sources[view] if view>=0 and view<sources.size() else -1
+
+
+func _standing() -> FMStoryStage.View:
+	var view := FMStoryStage.View.new()
+	view.room = backdrop
+	view.place = "%d:%d:%s" % [settings[page].x if not settings.is_empty() else actor,illustrations.get(page,-1),scene_id if settings.is_empty() else ""]
+	view.cast = _cast(page)
+	if speaker_insets.has(page) and _pan_limit()<=pan_time:
+		view.inset = speaker_insets[page]
+	return view
+
+
+func _spoken() -> String:
+	return "" if page==shop_page or city else _guest_rows() if guest_menu and _menu() else pages[page]
+
+
+func _begin_stage(next: FMStoryStage) -> void:
+	stage = next if next.length>0 else null
+	# The first letter follows one field after the last command.
+	_delay = next.length+int(next.length>0)
+	outgoing = -1
+	elapsed = 0
+	dialogue_tick = -1
+	dialogue_age = -1
+	menu_time = 0
+	var lights := false
+	for beat in next.beats:
+		lights = lights or beat.kind==FMStoryStage.Do.LIGHTEN
+	if not lights and not next.after.is_valid():
+		_unhush()
+	if stage:
+		_dialogue_at(0)
+	else:
+		_render()
+
+
+func _unhush() -> void:
+	if _hush:
+		_hush = false
+		if sound:
+			sound.score(music_id())
+
+
+# False if the scene is over and nothing of this page should be drawn again.
+func _end_stage() -> bool:
+	var then := stage.after
+	stage = null
+	_unhush()
+	if then.is_valid():
+		then.call()
+		return false
+	return true
+
+
+## The first picture of a scene comes out of the dark.
+func _open_scene() -> void:
+	parting = false
+	if city:
+		FMPageCurtain.rise(self)
+		_render()
+		_unhush()
+		return
+	var now := _standing()
+	var commands := FMStoryScript.opening(scene_code,_source(page))
+	# The old place's way out has been shown already.
+	for i in commands.size():
+		if commands[i][0]==0xf8 and commands[i][1]==0x15:
+			if commands[i][2]&1:
+				commands = commands.slice(i+1)
+			break
+	var fades := false
+	var first := FMStoryStage.View.new()
+	first.room = now.room
+	first.place = now.place
+	first.cast = now.cast.duplicate(true)
+	first.inset = now.inset
+	for c in commands:
+		if c[0]==0xf8 and c[1]==0x15 and c[2]&1==0:
+			fades = true
+		elif c[0]==0xf6 and c[1]>=FMStoryScript.FACES:
+			if c[2]==0 and first.inset==c[1]-FMStoryScript.FACES:
+				first.inset = -1
+		elif c[0]==0xf6:
+			var at := first.find(c[1]-1)
+			if at>=0 and c[2] in [0,1,8,0x12,0x13]:
+				first.cast.remove_at(at)
+			elif at>=0 and c[2]>=0x40 and c[2]<0x50:
+				first.cast[at][1] = 0
+	var next := FMStoryStage.new()
+	next.start(first,true)
+	if not fades:
+		next.light()
+	next.play(_until_pan(commands),now)
+	_begin_stage(next)
+
+
+# What comes after a camera movement has to wait for it.
+func _until_pan(commands: Array[PackedInt32Array]) -> Array[PackedInt32Array]:
+	_rest = []
+	if _pan_limit()<=pan_time:
+		return commands
+	for i in commands.size():
+		if commands[i][0]==0xf7 and commands[i][1]==0x0b:
+			_rest = commands.slice(i+1)
+			return commands.slice(0,i)
+	return commands
+
+
+func _go_on_after_pan() -> bool:
+	if _rest.is_empty() or _pan_limit()>pan_time:
+		return false
+	var now := _standing()
+	var before := now.copy()
+	for c in _rest:
+		if c[0]==0xf6 and c[1]-FMStoryScript.FACES==before.inset and c[2]==0:
+			before.inset = -1
+	var next := FMStoryStage.new()
+	next.start(before)
+	next.play(_rest,now)
+	_rest = []
+	if next.length==0:
+		return false
+	_begin_stage(next)
+	return true
+
+
+## Go on from the last page of another scene without a break, if the script
+## does so too.
+func follow(previous: FMOpeningStory) -> bool:
+	if staged and previous and previous.prologue:
+		# The opening has already walked into this place.
+		_arriving = false
+		return true
+	if not staged or not previous or not previous.staged or city or previous.city or chamber_cut or prologue:
+		return false
+	if previous.report or not previous.result_rows.is_empty() or FMPageCurtain.over(previous):
+		return false
+	var way := FMStoryScript.between(scene_code,previous._source(previous.page),_source(page),previous.selected)
+	if not way.found:
+		return false
+	_arriving = false
+	blink_due = previous.blink_due-maxi(0,previous.dialogue_tick)
+	face_seed = previous.face_seed
+	var next := FMStoryStage.new()
+	next.start(previous._standing())
+	next.leave_text(previous._spoken(),previous._menu())
+	next.play(_until_pan(way.commands),_standing())
+	var own := _own_cast(page)
+	var stays := next.standing().cast
+	if not own.is_empty() and not stays.is_empty() and str(stays)!=str(own):
+		_carried = stays.duplicate(true)
+		_carried_for = str(own)
+	_begin_stage(next)
+	return true
+
+
+# The same between two pages of this scene. `was` is what stood there.
+func _turn_page(was: FMStoryStage.View, text: String, menu: bool, from: int, answer: int) -> void:
+	var next := FMStoryStage.new()
+	next.start(was)
+	if page==shop_page:
+		next.menu(false)
+	else:
+		next.leave_text(text,menu)
+		if from==_source(page) and from>=0 and was.place==_standing().place:
+			pass # A long text that takes more than one page.
+		else:
+			var way := FMStoryScript.between(scene_code,from,_source(page),answer)
+			if way.found and from!=_source(page):
+				next.play(_until_pan(way.commands),_standing())
+			else:
+				next.change(_standing())
+	_begin_stage(next)
+
+
+## Leave this place. `then` opens the next one or ends the scene.
+func _leave(then: Callable) -> void:
+	if not staged or parting:
+		then.call()
+		return
+	parting = true
+	if city:
+		_render()
+		FMPageCurtain.fall(self,4,FMPageCurtain.Style.MAP).finished.connect(then,CONNECT_DEFERRED)
+		return
+	var way := FMStoryScript.between(scene_code,_source(page),-1,selected)
+	var next := FMStoryStage.new()
+	next.start(_standing())
+	if page==shop_page:
+		next.menu(true)
+	else:
+		if way.waited or _menu():
+			next.leave_text(_spoken(),_menu())
+		if way.next<0:
+			next.play(way.commands,null)
+	next.finish_dark()
+	next.after = func():
+		parting = false
+		then.call()
+	_begin_stage(next)
+
+
+# Two parts of the campaign that the port shows as one scene.
+func _breaks() -> bool:
+	if page==shop_page:
+		return true
+	if page_routes.has(page) or _source(page)==_source(page+1) or page+1==shop_page:
+		return false
+	return not FMStoryScript.between(scene_code,_source(page),_source(page+1),selected).found and not _goes_on()
+
+
+func _goes_on() -> bool:
+	return page!=shop_page and FMStoryScript.between(scene_code,_source(page),-1,selected).next>=0
+
+
+# Between two places of this scene.
+func _move_on(change: Callable) -> void:
+	if not staged:
+		change.call()
+		return
+	if city or not _goes_on():
+		_leave(func():
+			_hush = true
+			change.call()
+			if not locked:
+				_open_scene())
+		return
+	var was := _standing()
+	var text := _spoken()
+	var menu := _menu()
+	var from := _source(page)
+	var answer := selected
+	_hush = true
+	change.call()
+	if locked:
+		return
+	if city:
+		_open_scene()
+	else:
+		_turn_page(was,text,menu,from,answer)
+
+
+## Hand over to whatever the campaign does next.
+func _end_scene() -> void:
+	locked = true
+	var go := advance.emit.bind(choices[0 if page==shop_page else selected].id)
+	# These draw their own way out: the walk from the palace to the city, the
+	# end of the ruins and the doors of the valley.
+	if not staged or scene_id in ["escape","ruins"] or (scene_id.begins_with("valley") and _menu() and settings[page].x==17):
+		go.call()
+	elif not city and _goes_on():
+		go.call()
+	else:
+		_leave(go)
+
+
+## Back from the deck: the shopkeeper greets the player again.
+func resume() -> void:
+	if not staged or page!=shop_page:
+		return
+	parting = false
+	selected = 0
+	if page>0:
+		page -= 1
+		_background()
+	_open_scene()
 
 
 func _exit_tree() -> void:
@@ -721,6 +1058,7 @@ func _visit(groups: Array, next: String, menu := false) -> void:
 	shop_page = -1
 	menu_time = 0
 	pages.clear()
+	sources.clear()
 	settings.clear()
 	illustrations.clear()
 	return_to_ruins = next=="city"
@@ -732,6 +1070,7 @@ func _visit(groups: Array, next: String, menu := false) -> void:
 			if art>=0:
 				illustrations[pages.size()] = art
 			pages.append(_decode(scene_code,offset,map_profile))
+			sources.append(offset)
 			settings.append(Vector2i(group[0],group[1]))
 	if next=="shop":
 		shop_page = pages.size()
@@ -867,6 +1206,7 @@ func _restart_location() -> void:
 	dialogue_tick = -1
 	dialogue_age = -1
 	outgoing = -1
+	_delay = -1
 	blink_due = 60+_face_roll()
 	shown = 0
 	_background()
@@ -1092,7 +1432,7 @@ func music_id() -> int:
 
 
 func _background() -> void:
-	if sound:
+	if sound and not _hush:
 		sound.score(music_id())
 	# The illustration and dialogue frame are shared across all seven
 	# speeches. Cache one clean backdrop per distinct torch intensity.
@@ -1143,6 +1483,10 @@ func _background() -> void:
 		elif scene.x==-3:
 			var intensity := roundi(12.0+11.0*sin(pan_time*0.076))
 			_ending_pan(true,mini(0,-96+int(pan_time/6)),128+intensity,129+2*intensity)
+		elif scene.x==-12:
+			_invasion()
+		elif scene.x==-13:
+			_hall()
 		elif scene.x>=0:
 			var base := 0x10fb000+scene.x*0x10800
 			_layer(base,base+0x10000,SCENERY)
@@ -1155,13 +1499,7 @@ func _background() -> void:
 		elif actor==17:
 			_layer(0x1e3d000,0x1e55000,[[56,50,0,0,128,128],[64,2,40,144,88,48],[24,114,0,192,32,64],[88,74,0,144,32,24]],true,128,true)
 	elif actor in [0,11]:
-		var base := 0x144c000 if actor==0 else 0x1474800
-		var light := 140 if actor==0 else 151
-		_layer(base,base+0x28000,SCENERY,true,light)
-		_layer(base+0x10000,base+0x28200,SCENERY,true,light)
-		_layer(base+0x20000,base+0x28400,SCENERY,false,light*2-128,true)
-		if actor==11 and page==8:
-			raster.clear()
+		_invasion()
 	elif actor in [12,13,14]:
 		var base: int = {12:0x149d000,13:0x14c5800,14:0x14ee000}[actor]
 		_layer(base,base+0x28000,SCENERY)
@@ -1171,10 +1509,7 @@ func _background() -> void:
 		if actor>=6:
 			base = 0x113d000 if actor in [9,10] else 0x114d800
 		if scene_id=="hall":
-			for strip in 4:
-				raster._sprite(0x1bbb000,0x1be2800,164+strip*64,0,strip*64,0,64,160,true)
-			for p in SCENERY:
-				raster._sprite(0x1bcb000,0x1be2a00,p[0]-92,p[1],p[2],p[3],p[4],p[5],true)
+			_hall()
 		else:
 			_layer(base,base+0x10000,SCENERY)
 		if actor>0 and not (scene_id in ["servant","hall"] and page==0):
@@ -1183,7 +1518,7 @@ func _background() -> void:
 				idx = 0
 			var portrait: Array = PORTRAITS[idx]
 			_layer(portrait[0],portrait[0]+0x18000,portrait[1],true,128,true)
-	if INSETS.has(scene_id):
+	if INSETS.has(scene_id) and settings.is_empty():
 		var inset_page := page
 		if scene_id=="guards" and pages.size()>INSETS.guards.size() and page>=3:
 			inset_page -= 1
@@ -1196,6 +1531,23 @@ func _background() -> void:
 	backdrop = raster.keep()
 	if scene_id=="shrine-council":
 		council_layers[_ruins_light()] = backdrop
+
+
+func _invasion() -> void:
+	var base := 0x144c000 if actor==0 else 0x1474800
+	var light := 140 if actor==0 else 151
+	_layer(base,base+0x28000,SCENERY,true,light)
+	_layer(base+0x10000,base+0x28200,SCENERY,true,light)
+	_layer(base+0x20000,base+0x28400,SCENERY,false,light*2-128,true)
+	if actor==11 and page==8:
+		raster.clear()
+
+
+func _hall() -> void:
+	for strip in 4:
+		raster._sprite(0x1bbb000,0x1be2800,164+strip*64,0,strip*64,0,64,160,true)
+	for p in SCENERY:
+		raster._sprite(0x1bcb000,0x1be2a00,p[0]-92,p[1],p[2],p[3],p[4],p[5],true)
 
 
 func _has_actor() -> bool:
@@ -1228,6 +1580,47 @@ func _option_count() -> int:
 
 func _menu() -> bool:
 	return page==shop_page or temple_menu or _option_count()>1
+
+
+## Who stands in front of the picture on a page: [character, pose, dx].
+func _cast(view: int) -> Array:
+	var cast := _own_cast(view)
+	# Whoever stood here in the scene before stays as they were.
+	return _carried if not _carried.is_empty() and str(cast)==_carried_for else cast
+
+
+func _own_cast(view: int) -> Array:
+	if illustrations.has(view) or settings.is_empty() or settings[view].y<0:
+		return []
+	var scene := settings[view]
+	# F6 02/03 44 keeps both friends in the refuge. Their origins
+	# move from 120 to 104 and 216 when Teana joins Jono.
+	var celebration := (scene_id=="after-seto" and view>=8) or scene_id=="finish-games"
+	var paired := (scene_id=="refuge" and scene.x==18 and pages.size()>3 and view>=16) or scene_id in ["match19","match20","decline"]
+	# F6 23/24 leave both guardians in the room for three
+	# exchanges. Draw Neku last, over the near shoulder.
+	if scene_id in ["match33","darkguards","ahead","passage"] and pages.size()-view in [2,3,4]:
+		return [[34,0,-16],[35,0,96]]
+	if paired or celebration:
+		return [[1,int(celebration),-16],[2,int(celebration),96]]
+	var dx := 0
+	if scene.x in [9,19] or scene.y==35:
+		dx = 96
+	elif scene.x in [1,5,6,7,8,10,-8,-13,13,15,16,17,18] or (scene.x>=20 and scene.x<=37) or actor in [1,9,10]:
+		dx = -16
+	# The 1acaad sequence keeps Seto's record and uses its second pose.
+	var pose := int(scene_id=="rescued" and scene.y==3)
+	if scene_id in ["after-seto","quick-game","quick-bye","quick-ready"] and scene.y==1:
+		pose = 1
+	if scene_id=="lost37" and view>=4:
+		pose = 1
+	if (scene_id=="escape" and view==0) or scene_id in ["disobey","palace-leave"]:
+		pose = 1
+	if scene.y==19:
+		# F6 14 41: Bakura transforms, then returns to normal after the Ring.
+		pose = int((scene_id=="round14" and view>=pages.size()-2) or
+			(scene_id=="round15" and view==0) or scene_id=="lost14")
+	return [[scene.y,pose,dx]]
 
 
 # The script checks the speech index of every newly printed glyph at
@@ -1273,6 +1666,8 @@ func _face_roll() -> int:
 
 
 func _line_delay() -> int:
+	if _delay>=0:
+		return _delay
 	if outgoing<0:
 		return 0
 	if speaker_insets.get(outgoing,-1)!=speaker_insets.get(page,-1):
@@ -1300,6 +1695,15 @@ func _dialogue_at(tick: int, refresh := false) -> void:
 	if scene_id=="valley3" and page==22 and tick>=1 and dialogue_age<1 and sound:
 		sound.score(music_id())
 	dialogue_age = age
+	if stage:
+		if age<0:
+			prompt_frame = -1
+			shown = 0
+			stage.draw(self,tick)
+			FMHdView.put(self,raster.image())
+			return
+		if not _end_stage():
+			return
 	shown = mini(length,age/2+1) if age>=0 else 0
 	if not refresh and idle and not was_blinking and prompt_frame==frame and (tick<blink_due or tick>=blink_due+16):
 		return
@@ -1328,6 +1732,11 @@ func _print_lines(value: String) -> void:
 		top += 12
 
 
+func _draw_inset(face: int) -> void:
+	var start := 0xf35000+face*0x980
+	raster._sprite(start,start+0x900,240,96,0,0,48,48,true,128,false,false,48)
+
+
 func _render() -> void:
 	raster.bring(backdrop)
 	if not result_rows.is_empty():
@@ -1341,37 +1750,10 @@ func _render() -> void:
 		var blink := (int(elapsed/2)+page*27)%107
 		if dialogue_tick>=0:
 			blink = dialogue_tick-blink_due
-		# F6 02/03 44 keeps both friends in the refuge. Their origins
-		# move from 120 to 104 and 216 when Teana joins Jono.
-		var celebration := (scene_id=="after-seto" and page>=8) or scene_id=="finish-games"
-		var paired := (scene_id=="refuge" and settings[page].x==18 and pages.size()>3 and page>=16) or scene_id in ["match19","match20","decline"]
-		# F6 23/24 leave both guardians in the room for three
-		# exchanges. Draw Neku last, over the near shoulder.
-		var guards := scene_id in ["match33","darkguards","ahead","passage"] and pages.size()-page in [2,3,4]
-		if guards:
-			FMStoryActor.draw(raster,34,0,blink,speech if settings[page].y==34 else -1,-16)
-			FMStoryActor.draw(raster,35,0,(blink+38)%107,speech if settings[page].y==35 else -1,96)
-		elif paired or celebration:
-			FMStoryActor.draw(raster,1,int(celebration),blink,speech if settings[page].y==1 else -1,-16)
-			FMStoryActor.draw(raster,2,int(celebration),(blink+38)%107,speech if settings[page].y==2 else -1,96)
-		else:
-			var location := settings[page].x
-			var dx := 0
-			if location in [9,19] or settings[page].y==35:
-				dx = 96
-			elif location in [1,5,6,7,8,10,-8,13,15,16,17,18] or (location>=20 and location<=37):
-				dx = -16
-			# The 1acaad sequence keeps Seto's record and uses its second pose.
-			var pose := int(scene_id=="rescued" and settings[page].y==3)
-			if scene_id in ["after-seto","quick-game","quick-bye","quick-ready"] and settings[page].y==1:
-				pose = 1
-			if scene_id=="lost37" and page>=4:
-				pose = 1
-			if settings[page].y==19:
-				# F6 14 41: Bakura transforms, then returns to normal after the Ring.
-				pose = int((scene_id=="round14" and page>=pages.size()-2) or
-					(scene_id=="round15" and page==0) or scene_id=="lost14")
-			FMStoryActor.draw(raster,settings[page].y,pose,blink,speech,dx)
+		var cast := _cast(page)
+		for i in cast.size():
+			FMStoryActor.draw(raster,cast[i][0],cast[i][1],blink if i==0 else (blink+38)%107,
+				speech if settings[page].y==cast[i][0] else -1,cast[i][2])
 		_dialogue_frame()
 	var panning := _pan_limit()>pan_time
 	if speaker_insets.has(page) and not panning:
@@ -1383,7 +1765,7 @@ func _render() -> void:
 				raster.speaker_fold(start,mini(dialogue_tick-15,57-dialogue_tick))
 				_dialogue_frame()
 		else:
-			raster._sprite(start,start+0x900,240,96,0,0,48,48,true,128,false,false,48)
+			_draw_inset(speaker_insets[slot])
 	if page==shop_page:
 		shop.draw(raster,selected,int(menu_time)%128,int(menu_time/16))
 		FMHdView.put(self,raster.image())
@@ -1400,9 +1782,11 @@ func _render() -> void:
 	if city:
 		var moving := _city_from>=0 and prompt_frame-_city_start<5
 		city.draw(raster,_city_from if moving else selected,prompt_frame*2,
-			(prompt_frame-_arrow_start)*2,selected if moving else -1,prompt_frame-_city_start)
+			(prompt_frame-_arrow_start)*2,selected if moving else -1,prompt_frame-_city_start,parting)
 		if _iris_city and prompt_frame<25:
 			Prologue.iris(raster,2*prompt_frame-2,8,true)
+	elif _menu() and stage==null and dialogue_age==0 and staged:
+		pass # The answers stand alone for one field.
 	elif _menu():
 		var cycle := int(menu_time)%128
 		var peak := 128+cycle*2 if cycle<64 else 254-(cycle-64)*2
@@ -1428,6 +1812,12 @@ func _render() -> void:
 func refresh_graphics() -> void:
 	if report or travel or chamber_cut or not _palace.is_empty():
 		return
+	if stage:
+		if stage.after.is_valid():
+			return
+		stage = null
+		FMPageCurtain.lift(self)
+		_unhush()
 	if prologue:
 		if prologue.tick>=0:
 			var field := prologue.tick
@@ -1462,6 +1852,7 @@ func _present_pan(frame: Image) -> void:
 
 
 func _process(delta: float) -> void:
+	pulse = fmod(pulse+delta*FMRetailTitleScreen.PRESENTATION_FRAME_RATE,128)
 	if report:
 		if is_visible_in_tree() and not locked:
 			var previous := int(elapsed)
@@ -1504,6 +1895,10 @@ func _process(delta: float) -> void:
 		if prologue.advance(self,delta):
 			_finish_prologue()
 		return
+	if stage:
+		elapsed += delta*FMRetailTitleScreen.PRESENTATION_FRAME_RATE
+		_dialogue_at(int(elapsed))
+		return
 	if seal_time>=0:
 		seal_time += delta*FMRetailTitleScreen.PRESENTATION_FRAME_RATE
 		if int(seal_time)!=seal_tick:
@@ -1511,7 +1906,12 @@ func _process(delta: float) -> void:
 		return
 	if _menu():
 		var tick := int(menu_time)
-		menu_time += delta*FMRetailTitleScreen.PRESENTATION_FRAME_RATE*2
+		if page==shop_page:
+			menu_time += delta*FMRetailTitleScreen.PRESENTATION_FRAME_RATE*2
+		else:
+			menu_time = pulse
+			if dialogue_age==0:
+				dialogue_age = 1
 		if tick!=int(menu_time):
 			_render()
 		return
@@ -1526,6 +1926,8 @@ func _process(delta: float) -> void:
 			pan_tick = step
 			_background()
 			_render()
+		return
+	if _go_on_after_pan():
 		return
 	var ruins_light: bool = illustrations.get(page,-1) in [24,31,38] or (not settings.is_empty() and settings[page].x in [-6,-10,-11])
 	var refresh := false
@@ -1599,8 +2001,13 @@ func _seal_frame(tick: int) -> void:
 				raster.pixels[j] = clampi((c&31)+change,0,31) | (clampi(((c>>5)&31)+change,0,31)<<5) | (clampi((c>>10)+change,0,31)<<10)
 	FMHdView.put(self,raster.image())
 
-func _next_page() -> void:
+## With `quiet` only the page changes: the picture is dark at that moment.
+func _next_page(quiet := false) -> void:
 	var last := page
+	var was: FMStoryStage.View = _standing() if staged else null
+	var said := _spoken()
+	var asked := _menu()
+	var answer := selected
 	var chamber := ChamberCut.ENTER.has(scene_id)
 	var leaving := chamber and page+1==pages.size()-1 and scene_id!="valley3"
 	var phase := pan_time
@@ -1615,7 +2022,13 @@ func _next_page() -> void:
 		pan_time = 0
 		pan_tick = -1
 	outgoing = -1
-	if scene_id=="shrine-council" or (chamber and not leaving and speaker_insets.has(last) and
+	_delay = -1
+	if last==shop_page:
+		selected = 0
+	var turning: bool = staged and not quiet and not chamber and page!=seal_before and scene_id!="shrine-council"
+	if turning:
+		blink_due -= maxi(0,dialogue_tick)
+	elif scene_id=="shrine-council" or (chamber and not leaving and speaker_insets.has(last) and
 			speaker_insets.has(page) and settings[last]==settings[page] and illustrations.get(last,-1)==illustrations.get(page,-1)):
 		outgoing = last
 	elif fade and not _menu() and page!=seal_before and settings[last]==settings[page] and not illustrations.has(page) and not speaker_insets.has(page):
@@ -1642,6 +2055,8 @@ func _next_page() -> void:
 		pan_time = phase
 		chamber_cut = ChamberCut.new()
 		chamber_cut.leave(self)
+	elif turning:
+		_turn_page(was,said,asked,_source(last),answer)
 	elif outgoing>=0:
 		_dialogue_at(0)
 	else:
@@ -1649,7 +2064,7 @@ func _next_page() -> void:
 
 
 func _accept() -> void:
-	if locked or travel or _city_from>=0:
+	if locked or travel or _city_from>=0 or parting or (stage and not stage.plain()):
 		return
 	if not _palace.is_empty():
 		_skip_city_exit()
@@ -1672,7 +2087,8 @@ func _accept() -> void:
 	if _pan_limit()>pan_time:
 		pan_time = _pan_limit()
 		_background()
-		_render()
+		if not _go_on_after_pan():
+			_render()
 		return
 	if scene_id=="epilogue" and settings[page].x==-2 and pan_time<324:
 		pan_time = 324
@@ -1680,27 +2096,40 @@ func _accept() -> void:
 		_background()
 		_render()
 		return
-	if sound and not (temple_menu and selected==0):
-		sound.cue("ok" if _menu() else "page")
+	# Completing the text is silent.
+	var printing: bool = not _menu() and not city and shown<pages[page].length()
+	if sound and not printing and not (temple_menu and selected==0):
+		var leaves_shop: bool = page==shop_page and shop.panel==shop.Mode.MENU and selected==3
+		sound.cue("page" if city and not temple_menu else "cancel" if leaves_shop else "ok" if _menu() else "flip")
 	if page==shop_page:
-		match shop.choose(selected):
+		var order := shop.choose(selected)
+		if staged and shop.panel==shop.Mode.SAVE:
+			# The yellow box of the main menu asks.
+			shop.panel = shop.Mode.MENU
+			order = "save"
+		match order:
 			"save":
 				save_requested.emit()
 				return
 			"deck":
-				deck_requested.emit()
+				_close_shop(deck_requested.emit)
 				return
 			"title":
-				return_requested.emit()
+				_close_shop(return_requested.emit)
 				return
-			"leave": selected = 0
+			"leave":
+				if not staged:
+					selected = 0
 			_:
 				_render()
 				return
 	if temple_menu:
-		_visit_world()
+		if selected==0:
+			_visit_world()
+		else:
+			_move_on(_visit_world)
 	elif city and city.ruined:
-		_visit_ruins()
+		_move_on(_visit_ruins)
 	elif not _menu() and shown<pages[page].length():
 		# Finish the glyphs and speech immediately; a second press advances.
 		elapsed = pages[page].length()*2+16+_line_delay()
@@ -1709,19 +2138,34 @@ func _accept() -> void:
 		if page+1==seal_before:
 			seal_time = 0
 			_seal_frame(0)
+		elif staged and _breaks():
+			_leave(func():
+				_hush = true
+				_next_page(true)
+				_open_scene())
 		else:
 			_next_page()
 	elif not local_action.is_empty():
-		_finish_visit()
+		_move_on(_finish_visit)
 	elif return_to_ruins:
-		_ruins()
+		_move_on(_ruins)
 	elif not locked and not choices.is_empty():
-		locked = true
-		advance.emit(choices[selected].id)
+		_end_scene()
+
+
+# The menu stays while the picture goes dark.
+func _close_shop(then: Callable) -> void:
+	if not staged:
+		then.call()
+		return
+	parting = true
+	FMPageCurtain.fall(self,3).finished.connect(func():
+		parting = false
+		then.call(),CONNECT_DEFERRED)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if locked or travel or _city_from>=0 or not event.is_pressed() or event.is_echo() or not is_visible_in_tree():
+	if locked or parting or travel or _city_from>=0 or not event.is_pressed() or event.is_echo() or not is_visible_in_tree():
 		return
 	if chamber_cut:
 		if event.is_action_pressed("ui_accept") or (event is InputEventKey and event.keycode==KEY_X):
@@ -1759,15 +2203,24 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 	elif _menu() and (event.is_action_pressed("ui_up") or event.is_action_pressed("ui_down")):
 		get_viewport().set_input_as_handled()
-		var step := 1 if event.is_action_pressed("ui_down") else -1
-		selected = shop.move(selected,step) if page==shop_page else posmod(selected+step,_option_count())
-		if sound:
-			sound.cue("move")
-		_render()
+		_move_choice(1 if event.is_action_pressed("ui_down") else -1)
+
+
+# The lists end at both ends.
+func _move_choice(step: int) -> void:
+	if stage:
+		return
+	var before := Vector2i(selected,shop.option)
+	selected = shop.move(selected,step) if page==shop_page else clampi(selected+step,0,_option_count()-1)
+	if Vector2i(selected,shop.option)==before:
+		return
+	if sound:
+		sound.cue("move")
+	_render()
 
 
 func _gui_input(event: InputEvent) -> void:
-	if travel or locked or _city_from>=0:
+	if travel or locked or parting or _city_from>=0:
 		return
 	if not _palace.is_empty() and event is InputEventMouseButton and event.pressed:
 		_skip_city_exit()

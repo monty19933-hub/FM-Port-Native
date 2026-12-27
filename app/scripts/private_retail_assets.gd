@@ -33,9 +33,17 @@ var _status: Dictionary = {
 }
 
 
-func open(cache_root: String) -> Dictionary:
+var _cache_root := ""
+
+
+func cache_root() -> String:
+	return _cache_root
+
+
+func open(cache_path: String) -> Dictionary:
 	_reset()
-	var normalized_cache_root := cache_root.strip_edges()
+	var normalized_cache_root := cache_path.strip_edges()
+	_cache_root = normalized_cache_root
 	if normalized_cache_root.is_empty():
 		return _fail("private cache path is empty")
 	_root = normalized_cache_root.path_join(PRESENTATION_ROOT)

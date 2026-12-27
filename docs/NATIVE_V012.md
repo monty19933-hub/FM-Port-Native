@@ -1,9 +1,11 @@
-# Native 0.12.59 • Controllers on every screen
+# Native 0.12.60 • The way the original moves
 
 This is a playable development milestone, not a retail parity certification.
 Keep the whole application folder together. The game and Studio run natively
 from the same verified private USA import. Neither requires an emulator.
 
+See [0.12.60 checks](VERIFY_V01260.md) for the opening, the movement of the
+story and the menus, and the new mix of the music.
 See [0.12.59 checks](VERIFY_V01259.md) for [controllers](CONTROLLER.md).
 See [0.12.58 checks](VERIFY_V01258.md) for [cards for each win](SPOILS.md)
 and the lock of Card Studio.
@@ -24,8 +26,14 @@ testing both versions.
 
 ## Playing
 
-Start the unmodified-content journey through NEW GAME. LOAD always reads the
-ordinary campaign. If your Mac uses hardware function keys, hold Fn.
+The application begins with the two signs and the opening movie from your
+disc. Controller Start, Enter, Space, Escape, E or a click skips them;
+`--no-opening` on the command line leaves them out. The title goes back to the movie when nobody
+presses anything for about 50 seconds.
+
+Start the unmodified-content journey through NEW GAME. LOAD asks first, as in
+the original, and always reads the ordinary campaign. If your Mac uses
+hardware function keys, hold Fn.
 
 - OPTION chooses the graphics; F4 switches during play. All three keep the
   320x240 game coordinates, the timing and the centered 4:3 picture.
@@ -432,19 +440,22 @@ or the final sound mix. See VERIFY_V01213.md.
 
 ## 0.12.14 shop and inventory
 
-Story Card Shop and tournament breaks use the floating menu. Save → Yes
-checks the existing autosave and revision, not an emulated memory card.
-No leaves that checkpoint untouched. Return to Title defaults to No;
-Yes returns to the profile menu or Studio for a separate pack.
+Story Card Shop and tournament breaks use the sliding menu. SAVE asks twice in
+the yellow box of the main menu and then checks the existing autosave and
+revision, not an emulated memory card. NO leaves that checkpoint untouched.
+RETURN TO TITLE defaults to NO; YES returns to the profile menu or Studio for a
+separate pack. This menu and all questions of the story end at their first and
+last row.
 
 Build Deck opens on the right. Move a card into the Chest with X/Enter.
 Go left, press Tab to sort by name and hide empty numbered slots, and
 select an owned monster to move it back. Right returns to Deck. I or
 controller Square/Triangle inspects the current card. Up/Down scroll, Page Up/
 Down and the shoulder buttons jump eight. Tab or controller Start changes
-order. Use Shift+Tab or controller Back to reverse it. Z, Escape or right
-click leaves. A short deck can be discarded or edited further. A changed
-40-card deck needs confirmation to save. F1 opens the desktop editor if
+order. Use Shift+Tab or controller Back to reverse it. L2/R2 jump fifty.
+A deck holds at most three copies of a card. Z, Escape or right click leaves.
+Forty cards are kept without a question, as in the original. With fewer the page
+asks: go on editing, or leave with the last complete deck. F1 opens the desktop editor if
 there are no pending changes. Mouse: click the arrow, order icons or
 rows, double-click to transfer, scroll wheel to navigate.
 

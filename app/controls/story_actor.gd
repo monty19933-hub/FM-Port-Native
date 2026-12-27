@@ -3,7 +3,9 @@ extends RefCounted
 
 ## WA actors contain three layers per pose (body, eyes, mouth). Each
 ## layer points to timed frame records, then to six-byte sprite commands.
-static func draw(r: FMDuelRaster, id: int, pose := 0, blink := -1, speech := -1, dx := 0) -> void:
+## `weight` below 128 draws a fading copy: first its shape darkens what is
+## behind (`mask`), then the picture itself is added.
+static func draw(r: FMDuelRaster, id: int, pose := 0, blink := -1, speech := -1, dx := 0, weight := -1, mask := false) -> void:
 	if id<0 or id>=64:
 		return
 	var src := 0x1dc0000+id*0x19000
@@ -30,7 +32,7 @@ static func draw(r: FMDuelRaster, id: int, pose := 0, blink := -1, speech := -1,
 					if elapsed<wa[cursor]:
 						key = -1
 						var cell := wa.decode_u16(cursor+1)
-						_draw_layer(r,src,base,cell,dx)
+						_draw_layer(r,src,base,cell,dx,weight,mask)
 						break
 					elapsed -= wa[cursor]
 					cursor += 3
@@ -43,10 +45,10 @@ static func draw(r: FMDuelRaster, id: int, pose := 0, blink := -1, speech := -1,
 		var frame := wa.decode_u16(key)
 		if frame>=2045:
 			continue
-		_draw_layer(r,src,base,wa.decode_u16(base+frame+1),dx)
+		_draw_layer(r,src,base,wa.decode_u16(base+frame+1),dx,weight,mask)
 
 
-static func _draw_layer(r: FMDuelRaster, src: int, base: int, record: int, dx: int) -> void:
+static func _draw_layer(r: FMDuelRaster, src: int, base: int, record: int, dx: int, weight := -1, mask := false) -> void:
 	var wa := r.wa
 	if record>=2044:
 		return
@@ -71,4 +73,7 @@ static func _draw_layer(r: FMDuelRaster, src: int, base: int, record: int, dx: i
 		var column := (wa.decode_u16(base+record+2)+((uv>>10)&1))*2
 		if column*128+u+w<=384 and v+h<=256:
 			# UV bit 13 selects a horizontally reversed textured quad.
-			r._sprite(src+column*32768,src+0x18000,x,y,u,v,w,h,true,128,false,(uv&0x2000)!=0,128,true)
+			if weight>=0:
+				r.ghost(src+column*32768,src+0x18000,x,y,u,v,w,h,weight,mask,(uv&0x2000)!=0)
+			else:
+				r._sprite(src+column*32768,src+0x18000,x,y,u,v,w,h,true,128,false,(uv&0x2000)!=0,128,true)

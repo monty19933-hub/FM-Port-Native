@@ -18,6 +18,7 @@ the left (View, Back, Share or Create) and Start the one on the right.
 
 | Screen | Button | Action |
 | --- | --- | --- |
+| Opening signs and movie | Start | Skip |
 | Title and main menu | Start | Confirm |
 | Main menu | Select | Both players' saves (F8) |
 | Name | Start | Jump to END |
@@ -26,13 +27,14 @@ the left (View, Back, Share or Create) and Start the one on the right.
 | Profile menu | Select | Autosaves (F7) |
 | Story, map and card shop | Select | Profile menu: deck, Free Duel, library, password, save (F6) |
 | Build Deck | Left, right | Deck or chest |
-| Build Deck | Square or Triangle | Look at the card |
-| Build Deck | L1, R1 | Eight rows |
+| Build Deck | Cross or Square | Move the card to the other side |
+| Build Deck | Triangle | Look at the card |
+| Build Deck | L1, R1 / L2, R2 | Eight rows / fifty rows |
 | Build Deck | Start, Select | Change the order |
 | Cards won and results | Left, right | Turn the pages |
 | Cards won | Circle | Straight to the results |
-| Card Library | L1, R1 | One page |
-| Card Library | Cross | 3D view, Circle closes it |
+| Library | Cross | The card, then the room of its monster |
+| Library | Circle | Back |
 
 The graphics are under OPTION on the main menu. Duels have their own list of
 [buttons](DUEL_TABLE.md). In [2P DUEL and TRADE](TWO_PLAYER.md) the first

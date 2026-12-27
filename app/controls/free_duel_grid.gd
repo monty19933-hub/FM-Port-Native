@@ -62,6 +62,8 @@ const TILES := [
 	[256,232,0,128,64,8],
 ]
 const POINTER := 0xf4c000
+## Fields the frame needs from one opponent to the next.
+const TRAVEL := 8
 var raster := FMDuelRaster.new()
 var sound: FMDiscAudio
 var choices := {}
@@ -70,6 +72,16 @@ var cursor := 0
 var scroll := 0
 var prompt := true
 var elapsed := 0.0
+## The frame's place in the whole list, in half pixels, and the way it goes.
+var place := Vector2i.ZERO
+var way := Vector2i.ZERO
+var step := 0
+var roll := 0
+var rolling := false
+## Fading copies of the frame: place, palette and light.
+var echoes: Array = []
+var pad := FMHeldPad.new()
+var _clock := 0.0
 var base := PackedInt32Array()
 
 
@@ -82,6 +94,7 @@ func configure(cache: String, catalog: Array, progress: Dictionary, initial := 0
 	records = progress.rematch_records
 	cursor = initial
 	scroll = maxi(0,cursor/5-2)
+	_settle()
 	name = "FreeDuelFramebuffer"
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -93,6 +106,18 @@ func configure(cache: String, catalog: Array, progress: Dictionary, initial := 0
 
 func _ready() -> void:
 	grab_focus()
+	FMPageCurtain.rise(self)
+
+
+func _settle() -> void:
+	place = Vector2i(112*(cursor%5),104*(cursor/5))
+	roll = 104*scroll
+	way = Vector2i.ZERO
+	step = 0
+
+
+static func _px(half: int) -> int:
+	return (half+1)>>1
 
 
 func _tiles(first: int, end: int, palette: int) -> void:
@@ -106,21 +131,22 @@ func _render() -> void:
 	if base.is_empty() or r.lost(base):
 		r.clear()
 		_tiles(0,19,0xf54200)
-		for i in range(scroll*5,scroll*5+15):
-			if i and not choices.has(i):
+		var top := _px(roll)
+		for i in 40:
+			var y := 40+52*(i/5)-top
+			if y<=-48 or y>=240 or (i and not choices.has(i)):
 				continue
 			var src := 0xf55000+i*0x980
-			r._sprite(src,src+0x900,20+56*(i%5),40+52*(i/5-scroll),0,0,48,48,true,128,false,false,48)
+			r._sprite(src,src+0x900,20+56*(i%5),y,0,0,48,48,true,128,false,false,48)
 		base = r.keep()
 	r.bring(base)
-	var row := cursor/5
 	var tick := int(elapsed)
 	if not prompt:
-		var x := 20+56*(cursor%5)
-		var y := 40+52*(row-scroll)
-		r._sprite(POINTER,0xf54600+32*(tick/4%4),x,y,0,128,48,48)
+		for echo in echoes:
+			r._sprite(POINTER,echo[1],20+_px(echo[0].x),40+_px(echo[0].y)-_px(roll),0,128,48,48,false,echo[2],false,false,128,true)
+		r._sprite(POINTER,_shade(),20+_px(place.x),40+_px(place.y)-_px(roll),0,128,48,48)
 	_tiles(19,TILES.size(),0xf54000)
-	r._sprite(POINTER,0xf54680,296,37+72*row/7,48,128,8,88)
+	r._sprite(POINTER,0xf54680,296,37+72*place.y/728,48,128,8,88)
 	if prompt:
 		for y in [132,100]:
 			var t := [0,48,y,0,0,160,272,y,0,0,160,40,116,0,0,128,280,116,0,0,128]
@@ -144,13 +170,58 @@ func refresh_graphics() -> void:
 	_render()
 
 
+func _shade() -> int:
+	return 0xf54600+32*(int(elapsed)/4%4)
+
+
 func _process(delta: float) -> void:
-	var last := int(elapsed)/4
-	elapsed += delta*FMRetailTitleScreen.PRESENTATION_FRAME_RATE
-	if int(elapsed)/4!=last:
+	_clock += delta*FMRetailTitleScreen.PRESENTATION_FRAME_RATE
+	var fields := int(_clock)
+	_clock -= fields
+	for i in fields:
+		advance()
+	if fields and (int(elapsed)%4<fields or way or echoes.size()):
 		_render()
 
 
+## One field.
+func advance() -> void:
+	elapsed += 1
+	for echo in echoes:
+		echo[2] -= 4
+	echoes = echoes.filter(func(echo): return echo[2]>0)
+	if way:
+		step += 1
+		place += Vector2i(14*way.x,13*way.y)
+		if rolling:
+			roll += 13*way.y
+			base.clear()
+		echoes.append([place,_shade(),60])
+		if step==TRAVEL:
+			cursor += way.x+5*way.y
+			scroll = roll/104
+			_settle()
+			if sound:
+				sound.cue("mark")
+	elif pad.held() and not _leaving():
+		_start(pad.held())
+
+
+func _leaving() -> bool:
+	var curtain := FMPageCurtain.over(self)
+	return curtain!=null and curtain.leaving
+
+
+func _start(next: Vector2i) -> void:
+	var at := Vector2i(cursor%5,cursor/5)+next
+	if prompt or way or at.x<0 or at.x>4 or at.y<0 or at.y>7:
+		return
+	way = next
+	step = 0
+	rolling = at.y<scroll or at.y>scroll+2
+
+
+## Go there at once.
 func _move(dx: int, dy: int) -> void:
 	var col := clampi(cursor%5+dx,0,4)
 	var row := clampi(cursor/5+dy,0,7)
@@ -159,33 +230,55 @@ func _move(dx: int, dy: int) -> void:
 	cursor = row*5+col
 	if row<scroll or row>scroll+2:
 		scroll = clampi(scroll,row-2,row)
-		base.clear()
-	elapsed = 0
+	base.clear()
+	echoes.clear()
+	_settle()
 	if sound:
-		sound.cue("move")
+		sound.cue("mark")
 	_render()
 
 
 func _accept() -> void:
-	if sound:
-		sound.cue("ok" if prompt or not cursor or choices.has(cursor) else "cancel")
+	if way or _leaving():
+		return
 	if prompt:
+		if sound:
+			sound.cue("flip")
 		prompt = false
-		elapsed = 0
 		_render()
-	elif not cursor:
-		deck_requested.emit()
-	elif choices.has(cursor):
-		selected.emit(choices[cursor].id)
+	elif not cursor or choices.has(cursor):
+		if sound:
+			sound.cue("page")
+		if cursor:
+			_leave(selected.emit.bind(choices[cursor].id))
+		else:
+			_leave(deck_requested.emit)
+
+
+func _leave(then: Callable) -> void:
+	pad.drop()
+	FMPageCurtain.fall(self).finished.connect(then)
+
+
+## The page is on screen again after the deck was changed.
+func resume() -> void:
+	grab_focus()
+	FMPageCurtain.rise(self)
 
 
 func _gui_input(event: InputEvent) -> void:
-	if not event.is_pressed():
+	var next := pad.feed(event)
+	if not event.is_pressed() or _leaving():
 		return
 	accept_event()
+	if next:
+		_start(next)
+		return
 	var key: int = event.keycode if event is InputEventKey else KEY_NONE
 	if event.is_action_pressed("ui_cancel") or key==KEY_Z:
-		closed.emit()
+		if sound:
+			sound.cue("cancel")
+		_leave(closed.emit)
 	elif event.is_action_pressed("ui_accept") or key==KEY_X:
 		_accept()
 	elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
@@ -196,13 +289,5 @@ func _gui_input(event: InputEvent) -> void:
 			_move(int(p.x-16)/56-cursor%5,int(p.y-36)/52+scroll-cursor/5)
 			_accept()
 	elif not prompt:
-		if event.is_action_pressed("ui_up",true):
-			_move(0,-1)
-		elif event.is_action_pressed("ui_down",true):
-			_move(0,1)
-		elif event.is_action_pressed("ui_left",true):
-			_move(-1,0)
-		elif event.is_action_pressed("ui_right",true):
-			_move(1,0)
-		elif event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			_move(0,-1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1)

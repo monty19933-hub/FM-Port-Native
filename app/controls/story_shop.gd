@@ -37,9 +37,9 @@ func choose(row: int) -> String:
 
 func move(row: int, step: int) -> int:
 	if panel==Mode.MENU:
-		return posmod(row+step,4)
+		return clampi(row+step,0,3)
 	if panel in [Mode.SAVE,Mode.TITLE]:
-		option = 1-option
+		option = clampi(option+step,0,1)
 	return row
 
 
@@ -78,12 +78,12 @@ func _highlight(r: FMDuelRaster, x: int, y: int, width: int, peak: int) -> void:
 	r.colored = false
 
 
-func draw(r: FMDuelRaster, row: int, cycle: int, prompt: int) -> void:
+func draw(r: FMDuelRaster, row: int, cycle: int, prompt: int, dx := 0) -> void:
 	var peak := 128+cycle*2 if cycle<64 else 254-(cycle-64)*2
-	_shade(r,16,80,120,32)
+	_shade(r,16+dx,80,120,32)
 	for i in rows.size():
-		r.text(rows[i],76-rows[i].length()*4,58+12*i)
-	_highlight(r,16,58+row*12,120,peak)
+		r.text(rows[i],76+dx-rows[i].length()*4,58+12*i)
+	_highlight(r,16+dx,58+row*12,120,peak)
 	if panel==Mode.MENU:
 		return
 	if panel==Mode.TITLE:

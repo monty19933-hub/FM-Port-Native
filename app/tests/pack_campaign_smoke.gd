@@ -32,6 +32,23 @@ func check(value: bool, label: String) -> void:
 		assert(false, label)
 
 
+## Choose the opponent under the frame and keep the deck.
+func face(grid: Control) -> void:
+	grid._accept()
+	while not app.find_child("BattlePreparation",true,false):
+		await process_frame
+	app.find_child("BattlePreparation",true,false)._leave()
+
+
+## Let the deck page run until its list stands still.
+func rest(list: Control) -> void:
+	for n in 400:
+		if list.mode==list.Screen.LIST and list._ready_to_move() and list.shade==0:
+			return
+		list.advance()
+	check(false,"The deck never rests")
+
+
 func click(dialog: AcceptDialog, label: String) -> void:
 	for b in dialog.find_children("*", "Button", true, false):
 		if b.text == label:
@@ -84,7 +101,7 @@ func profile_flow(path: String) -> void:
 	# Headless capture() does not advance a frame like the GPU path does.
 	await process_frame
 	app._show_retail_main_menu()
-	app._on_retail_main_menu_action("load")
+	app._load_profile()
 	check(app.retail_main_menu.profile,"Missing six-option menu")
 	if DisplayServer.get_name()!="headless":
 		for i in 6:
@@ -101,7 +118,7 @@ func profile_flow(path: String) -> void:
 	check(frame_sha(grid.raster.pixels)=="210704250fbc1c86bf358feb7543b521da898e82c8ad562b6346b025aadabca6","Grid origin")
 	grid._move(4,7)
 	check(frame_sha(grid.raster.pixels)=="e04815b25e3644e963b4a7e078861ac39e99678def77a058fd03fa1cb894d7ef","Mirror slot")
-	grid._accept()
+	await face(grid)
 	check(app.duel_context=="rematch" and app.current_duel.starting_decks[0]==app.current_duel.starting_decks[1],"Mirror deck")
 	app._leave_rematch()
 	app.find_child("FreeDuelFramebuffer",true,false).closed.emit()
@@ -139,7 +156,7 @@ func profile_flow(path: String) -> void:
 	var slot := int(rival.right(2))
 	grid._move(slot%5,slot/5)
 	await capture("rematch")
-	grid._accept()
+	await face(grid)
 	check(app.duel_context=="rematch" and app.current_duel.opponent_id==rival,"Challenge")
 	for n in 120:
 		if app.current_duel.get("result") is Dictionary:
@@ -179,6 +196,8 @@ func profile_flow(path: String) -> void:
 
 func _run() -> void:
 	app = load("res://main.tscn").instantiate()
+	# Its own test covers the fades and walks between the pages.
+	app.story_steps = false
 	root.add_child(app)
 	await process_frame
 	app._show_studio()
@@ -514,28 +533,37 @@ func _run() -> void:
 	var unchanged := FileAccess.get_sha256(slot)
 	check(not app.bridge.equip_deck(app.cache_dir,slot,int(app.campaign_state.revision),invalid,manifest).ok,"Overdraft accepted")
 	check(FileAccess.get_sha256(slot)==unchanged,"Invalid edit changed the save")
+	rest(editor)
+	editor.side = 0
 	var key := InputEventKey.new()
 	key.pressed = true
 	key.keycode = KEY_I
 	root.push_input(key)
 	check(editor.mode==editor.Screen.INSPECT,"Inspection key")
+	for n in 90:
+		editor.advance()
 	key.keycode = KEY_Z
 	root.push_input(key)
+	check(editor.closing,"Inspection cannot be closed")
+	rest(editor)
+	editor.side = 0
 	key.keycode = KEY_X
 	root.push_input(key)
+	rest(editor)
 	check(editor.deck.size()==39 and editor.trunk.size()==4,"Deck removal")
 	editor._exit()
 	check(editor.mode==editor.Screen.SHORT and FileAccess.get_sha256(slot)==unchanged,"Saved incomplete deck")
+	editor.advance()
 	editor._accept()
+	rest(editor)
 	editor.side = 1
 	editor._sort(1)
 	editor.cursor[1] = editor.indices[1].find(records[1].deck[0])
 	check(editor.cursor[1]>=0,"Missing guest row")
 	editor._accept()
+	rest(editor)
 	check(editor.deck.size()==40 and editor.deck.back()==records[1].deck[0],"Guest card not equipped")
-	editor._exit()
-	check(editor.mode==editor.Screen.SAVE,"Confirm deck edit")
-	editor._accept()
+	editor._leave()
 	check(not editor.visible,"Commit deck")
 	progress = app._campaign_command("status")
 	check(progress.equipped_deck.back()==records[1].deck[0] and progress.starting_deck==records[0].deck,"Lost swap or starter")

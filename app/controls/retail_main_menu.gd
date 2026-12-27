@@ -77,6 +77,16 @@ const RAW_SELECTED_FRAGMENTS := {
 		[Rect2(200, 162, 4, 32), Rect2(156, 0, 4, 32)],
 	],
 }
+# The whole plate and the whole label. They overlap, which shows in the trail,
+# where both are added to the picture.
+const ECHO_SELECTED_FRAGMENTS := {
+	"new_game": [[Rect2(108, 34, 104, 32), Rect2(0, 160, 104, 32)]],
+	"load": [[Rect2(124, 66, 72, 32), Rect2(0, 0, 72, 32)], [Rect2(136, 66, 48, 32), Rect2(64, 32, 48, 32)]],
+	"2p_duel": [[Rect2(124, 98, 72, 32), Rect2(0, 0, 72, 32)], [Rect2(132, 98, 56, 32), Rect2(0, 64, 56, 32)]],
+	"trade": [[Rect2(124, 130, 72, 32), Rect2(0, 0, 72, 32)], [Rect2(128, 130, 64, 32), Rect2(56, 64, 64, 32)]],
+	"option": [[Rect2(116, 162, 64, 32), Rect2(0, 0, 64, 32)], [Rect2(180, 162, 24, 32), Rect2(136, 0, 24, 32)],
+		[Rect2(120, 162, 80, 32), Rect2(128, 64, 80, 32)]],
+}
 const RAW_UNSELECTED_PANEL_FRAGMENTS := {
 	"new_game": [
 		[Rect2(112, 34, 96, 32), Rect2(128, 160, 96, 32)],
@@ -136,7 +146,24 @@ const PROFILE_FRAGMENTS := [
 	 [[120,154,0,32,56,32],[176,154,168,0,24,32],[124,158,240,48,16,24],[140,158,208,72,48,24],[188,158,208,96,8,24]]],
 	[[[124,186,0,0,72,32],[136,186,72,0,48,32]],[[128,186,0,32,64,32],[136,190,0,96,48,24]]],
 ]
+## Fields a row needs to slide in or out, and the first repeat of a held
+## direction, then the time between repeats.
+const TRAVEL := 16
+const REPEAT := [23,4]
+## Page fades start this long after the choice.
+const DUSK := 16
+enum Act { IDLE, RISE, ENTER, LEAVE, GONE }
 var profile := false
+var act := Act.IDLE
+var fields := 0
+## What the sliding rows leave behind: profile, row, style, place and light.
+var echoes: Array = []
+var _clock := 0.0
+var _then := Callable()
+var _glows: Node2D
+var _atlas: Texture2D
+var _held := 0
+var _wait := 0
 var _assets: FMPrivateRetailAssets
 var _content_valid := false
 var _selected_index := 0
@@ -188,6 +215,151 @@ func move_selection(delta: int) -> void:
 	_update_selection_presentation()
 
 
+static func slide(field: int) -> int:
+	# In the console's fixed point.
+	return (320*roundi(4096*sin(clampi(field,0,TRAVEL)*PI/32)))>>12
+
+
+## The rows come from alternate sides, and the profile menu starts on the right.
+func offset(row: int) -> int:
+	var side := 1 if (row%2==0)==profile else -1
+	match act:
+		Act.RISE, Act.GONE: return 320*side
+		Act.ENTER: return side*(320-slide(fields))
+		Act.LEAVE: return side*slide(fields)
+	return 0
+
+
+static func row_fragments(in_profile: bool, row: int, style: int, echo := false) -> Array:
+	if in_profile:
+		return PROFILE_FRAGMENTS[row][style].map(func(f): return [Rect2(f[0],f[1],f[4],f[5]),Rect2(f[2],f[3],f[4],f[5])])
+	var id: String = ORDERED_ACTION_IDS[row]
+	if style==0:
+		return ECHO_SELECTED_FRAGMENTS[id] if echo else RAW_SELECTED_FRAGMENTS[id]
+	return RAW_UNSELECTED_PANEL_FRAGMENTS[id]+RAW_UNSELECTED_TEXT_FRAGMENTS.get(id,[])
+
+
+## Slide the rows in, after the picture behind them has faded in if `faded`.
+func arrive(faded: bool, old_echoes := []) -> void:
+	if not _content_valid:
+		return
+	echoes = old_echoes
+	act = Act.RISE if faded else Act.ENTER
+	fields = 0
+	if faded:
+		FMPageCurtain.rise(_display).finished.connect(func():
+			act = Act.ENTER
+			fields = 0)
+	_place_rows()
+
+
+## Slide the rows out, then call `next`. The page also goes dark if `dusk`.
+func depart(next: Callable, dusk: bool) -> void:
+	act = Act.LEAVE
+	fields = 0
+	_then = next
+	if dusk:
+		FMPageCurtain.fall(_display,DUSK).finished.connect(_finish)
+
+
+func _finish() -> void:
+	act = Act.GONE
+	var next := _then
+	_then = Callable()
+	if next.is_valid():
+		next.call()
+
+
+## A row was chosen with a button or the mouse. It first moves as in the
+## original; activate_selection() acts at once.
+func choose() -> void:
+	if not _content_valid or act!=Act.IDLE:
+		return
+	var id := selected_action_id()
+	if is_inside_tree():
+		get_viewport().set_input_as_handled()
+	if sound:
+		sound.cue("ok")
+	var emit := func(): action_confirmed.emit(id)
+	if id=="new_game" and playable:
+		act = Act.GONE
+		_then = emit
+		FMPageCurtain.fall(_display).finished.connect(_finish)
+	elif profile and id!="save":
+		depart(emit,true)
+	else:
+		emit.call()
+
+
+## Without the imported disc data the choices only lead to a notice.
+var playable := true
+
+
+func _process(delta: float) -> void:
+	_clock += delta*FMRetailTitleScreen.PRESENTATION_FRAME_RATE
+	while _clock>=1:
+		_clock -= 1
+		advance()
+
+
+func advance() -> void:
+	if _held and act==Act.IDLE:
+		_wait -= 1
+		if _wait<=0:
+			_wait = REPEAT[1]
+			move_selection(_held)
+	if act in [Act.IDLE,Act.RISE,Act.GONE] and echoes.is_empty():
+		return
+	for echo in echoes:
+		echo[4] -= 8
+	echoes = echoes.filter(func(echo): return echo[4]>0)
+	if act in [Act.ENTER,Act.LEAVE]:
+		fields += 1
+		if fields>TRAVEL:
+			var left := act==Act.LEAVE
+			act = Act.GONE if left else Act.IDLE
+			if left and not FMPageCurtain.over(_display):
+				_finish()
+				return
+		elif fields%2==1:
+			for row in ordered_action_ids().size():
+				echoes.append([profile,row,int(row!=_selected_index),offset(row),120])
+	_place_rows()
+
+
+func _place_rows() -> void:
+	for row in _selected_layers.size():
+		_selected_layers[row].position.x = offset(row)
+		_unselected_layers[row].position.x = offset(row)
+	for child in _glows.get_children():
+		_glows.remove_child(child)
+		child.free()
+	for echo in echoes:
+		var layer := Node2D.new()
+		layer.position.x = echo[3]
+		for pair in row_fragments(echo[0],echo[1],echo[2],true):
+			var level: float = echo[4]/128.0
+			var sprite := _region_sprite(_atlas,pair[0],pair[1],Color(level,level,level))
+			sprite.material = _light()
+			layer.add_child(sprite)
+		_glows.add_child(layer)
+	refresh_graphics()
+
+
+static var _added: CanvasItemMaterial
+static func _light() -> CanvasItemMaterial:
+	if not _added:
+		_added = CanvasItemMaterial.new()
+		_added.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	return _added
+
+
+## Choose a row without a sound, for a menu that opens on it.
+func point_at(row: int) -> void:
+	_selected_index = posmod(row,ordered_action_ids().size())
+	_update_selection_presentation()
+
+
 func activate_selection() -> void:
 	if _content_valid:
 		# A synchronous listener can replace this screen immediately. Consume
@@ -205,6 +377,9 @@ func set_notice(message: String) -> void:
 		return
 	_notice_label.text = message
 	_notice_label.visible = not message.is_empty()
+	if act==Act.GONE and not message.is_empty():
+		# The page that should follow cannot open.
+		arrive(FMPageCurtain.over(_display)!=null)
 	_fit_framebuffer()
 
 
@@ -271,6 +446,9 @@ func _build_observed_menu() -> void:
 	var base_sprite := _region_sprite(base, Rect2(0, 0, 320, 240), Rect2(0, 0, 320, 240), Color.WHITE)
 	base_sprite.name = "RetailMainMenuTracedTitleBase"
 	raw_layers.add_child(base_sprite)
+	_atlas = atlas
+	_glows = Node2D.new()
+	raw_layers.add_child(_glows)
 
 	for index in ordered_action_ids().size():
 		var action_id := ordered_action_ids()[index]
@@ -417,7 +595,7 @@ func _update_selection_presentation() -> void:
 func refresh_graphics() -> void:
 	if not _content_valid:
 		return
-	var view := FMHdView.attach(_display,FMHdScreens.menu(_assets,profile,_selected_index) if FMHdScreens.active() else null)
+	var view := FMHdView.attach(_display,FMHdScreens.menu(_assets,profile,_selected_index,range(ordered_action_ids().size()).map(offset),echoes) if FMHdScreens.active() else null)
 	if view and not _notice_copy:
 		_notice_copy = _notice_label.duplicate()
 		view.add_child(_notice_copy)
@@ -428,6 +606,8 @@ func _gui_input(event: InputEvent) -> void:
 	if _handle_navigation_event(event):
 		if is_inside_tree():
 			accept_event()
+		return
+	if act!=Act.IDLE:
 		return
 	if event is InputEventMouseMotion:
 		var hovered := _item_at_position(event.position)
@@ -440,7 +620,7 @@ func _gui_input(event: InputEvent) -> void:
 		if clicked >= 0:
 			_selected_index = clicked
 			_update_selection_presentation()
-			activate_selection()
+			choose()
 			if is_inside_tree():
 				accept_event()
 
@@ -456,20 +636,28 @@ func _handle_navigation_event(event: InputEvent) -> bool:
 		return false
 	if event is InputEventKey and event.echo:
 		return false
-	if event.is_action_pressed("ui_up") or (event is InputEventKey and event.pressed and event.keycode == KEY_W):
-		move_selection(-1)
-		return true
-	if event.is_action_pressed("ui_down") or (event is InputEventKey and event.pressed and event.keycode == KEY_S):
-		move_selection(1)
-		return true
+	var key: int = event.keycode if event is InputEventKey else KEY_NONE
+	for way in [[-1,"ui_up",KEY_W],[1,"ui_down",KEY_S]]:
+		if event.is_action_pressed(way[1]) or (event.is_pressed() and key==way[2]):
+			_held = way[0]
+			_wait = REPEAT[0]
+			if act==Act.IDLE:
+				move_selection(way[0])
+			return true
+		if _held==way[0] and (event.is_action_released(way[1]) or (not event.is_pressed() and key==way[2])):
+			_held = 0
+			return true
 	var controller_start: bool = event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_START
 	if event.is_action_pressed("ui_accept") or controller_start or (event is InputEventKey and event.pressed and event.keycode in [KEY_SPACE,KEY_X]):
-		activate_selection()
+		choose()
 		return true
 	if profile and (event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.pressed and event.keycode==KEY_Z)):
 		if is_inside_tree():
 			get_viewport().set_input_as_handled()
-		profile_closed.emit()
+		if act==Act.IDLE:
+			if sound:
+				sound.cue("cancel")
+			depart(profile_closed.emit,false)
 		return true
 	# Circle/B does nothing at the retail top-level menu. Escape is a desktop
 	# escape hatch, deliberately separate from the emulated controller action.

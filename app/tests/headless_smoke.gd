@@ -54,6 +54,20 @@ func _is_retail_card_view(node: Node) -> bool:
 	return script != null and script.get_global_name() == "FMRetailCardView"
 
 
+## One press on the name page, which listens once per field.
+func _press(editor: FMRetailNameEntry, event: InputEventAction) -> void:
+	editor.call("_unhandled_input", event)
+	editor.advance()
+	var up := event.duplicate() as InputEventAction
+	up.pressed = false
+	editor.call("_unhandled_input", up)
+
+
+func _let(editor: FMRetailNameEntry, fields: int) -> void:
+	for field in fields:
+		editor.advance()
+
+
 func _overwrite_dialog(app: Node) -> ConfirmationDialog:
 	for child in app.get_children():
 		if child is ConfirmationDialog and child.title == "Replace native campaign?":
@@ -89,6 +103,10 @@ func _check_retail_new_game_flow(app: Node, native_bridge: FMNativeBridge, cache
 	await process_frame
 	menu_accept.pressed = false
 	Input.parse_input_event(menu_accept)
+	for field in 90:
+		if app.find_child("RetailNameEntry", true, false) != null:
+			break
+		await create_timer(0.02).timeout
 	var editor := app.find_child("RetailNameEntry", true, false) as FMRetailNameEntry
 	_check(editor != null and editor.content_valid(), "retail NEW GAME did not open the verified name editor")
 	_check(app.find_child("NativeNewGameScreen", true, false) == null, "retail NEW GAME still opens the developer profile form")
@@ -100,15 +118,22 @@ func _check_retail_new_game_flow(app: Node, native_bridge: FMNativeBridge, cache
 	var accept := InputEventAction.new()
 	accept.action = "ui_accept"
 	accept.pressed = true
-	editor.call("_unhandled_input", accept)
-	_check(editor.entered_name().is_empty(), "name prompt confirmation also entered a character")
+	_check(editor.moving(), "the name page does not open by itself")
+	_press(editor, accept)
+	_check(bool(editor.get("_prompt")), "the box can be closed before it is there")
+	_let(editor, 70)
+	_press(editor, accept)
+	_let(editor, 20)
+	_check(not bool(editor.get("_prompt")) and editor.entered_name().is_empty(), "name prompt confirmation also entered a character")
 	var right := InputEventAction.new()
 	right.action = "ui_right"
 	right.pressed = true
 	for index in 6:
 		if index > 0:
-			editor.call("_unhandled_input", right)
-		editor.call("_unhandled_input", accept)
+			_press(editor, right)
+			_let(editor, 10)
+		_press(editor, accept)
+		_let(editor, 18)
 	_check(editor.entered_name() == "ABCDEF", "retail grid input did not fill the six name slots")
 	editor.select_end()
 	editor.activate_selection()
@@ -168,6 +193,11 @@ func _check_retail_new_game_flow(app: Node, native_bridge: FMNativeBridge, cache
 				_check(FileAccess.get_file_as_bytes(campaign_smoke_path) == FileAccess.get_file_as_bytes(reference_path), "retail name UI changed deterministic campaign save bytes")
 			if FileAccess.file_exists(reference_path):
 				DirAccess.remove_absolute(reference_path)
+			# The page darkens before the story opens.
+			for field in 90:
+				if app.find_child("OpeningStory",true,false):
+					break
+				await create_timer(0.02).timeout
 			await _opening_flow(app,native_bridge,cache_dir)
 	settings.set("data", previous_values)
 
@@ -220,7 +250,7 @@ func _opening_flow(app: Node, native_bridge: FMNativeBridge, cache_dir: String) 
 	if not setup or not setup.before_duel or setup.side!=1 or setup.deck.size()!=40:
 		_check(false,"Missing pre-duel deck preparation")
 		return
-	setup._exit()
+	setup._leave()
 	await process_frame
 	var table := app.find_child("DiscDuelScreen",true,false) as FMSoloScreen
 	if not table:
@@ -425,6 +455,8 @@ func _run() -> void:
 		_finish()
 		return
 	var app := scene.instantiate()
+	# Its own test covers the fades and walks between the pages.
+	app.story_steps = false
 	root.add_child(app)
 	await process_frame
 	await process_frame
@@ -443,6 +475,9 @@ func _run() -> void:
 			controller_start.pressed = true
 			exact_title.call("_gui_input", controller_start)
 			exact_title.call("_gui_input", controller_start)
+			_check(int(start_received[0]) == 0, "exact retail title must darken before the menu opens")
+			while exact_title._handover >= 0.0:
+				exact_title._process(1.0 / 60.0)
 			_check(int(start_received[0]) == 1, "exact retail title must consume controller Start exactly once")
 		if bool(app.call("_retail_main_menu_ready")):
 			app.call("_show_retail_main_menu")
@@ -746,6 +781,7 @@ func _run() -> void:
 	root.remove_child(app)
 	app.free()
 	var restarted_app := scene.instantiate()
+	restarted_app.story_steps = false
 	root.add_child(restarted_app)
 	await process_frame
 	await process_frame

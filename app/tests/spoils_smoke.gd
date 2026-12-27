@@ -43,6 +43,8 @@ func _run() -> void:
 	settings = root.get_node("AppSettings")
 	settings.data = settings.defaults()
 	app = load("res://main.tscn").instantiate()
+	# Its own test covers the fades and walks between the pages.
+	app.story_steps = false
 	root.add_child(app)
 	await process_frame
 	app.sound.muted = true
@@ -74,7 +76,7 @@ func new_game() -> void:
 	for letter in "MAI":
 		editor.insert_character(letter)
 	editor.select_end()
-	key(KEY_X)
+	editor.activate_selection()
 	await process_frame
 	var page := question()
 	if not check(page!=null,"New Game did not ask for the number of cards"):
@@ -89,7 +91,7 @@ func new_game() -> void:
 	key(KEY_ESCAPE)
 	await process_frame
 	check(question()==null and editor.is_visible_in_tree() and editor.entered_name()=="MAI","BACK lost the name")
-	key(KEY_X)
+	editor.activate_selection()
 	await process_frame
 	page = question()
 	for i in 4:
@@ -103,9 +105,13 @@ func new_game() -> void:
 	page._pointer(click)
 	check(page.count==3,"a click on the third card picked %d"%page.count)
 	check(not FileAccess.file_exists(slot),"the campaign began before the answer")
-	# With no save in the way X begins the campaign and removes the page.
+	# With no save in the way X begins the campaign. The page darkens first.
 	key(KEY_X)
-	await process_frame
+	for field in 90:
+		if app.screen_host.find_child("OpeningStory",true,false):
+			break
+		await create_timer(0.02).timeout
+	check(app.screen_host.find_child("OpeningStory",true,false)!=null and question()==null,"the story does not follow")
 	var state: Dictionary = app.bridge.campaign_status(cache,slot)
 	check(state.ok and state.drops==3 and state.profile_name=="MAI","the campaign did not begin with three cards")
 	check(app.bridge.campaign_status(cache,slot).starting_deck.size()==40,"the starting deck changed size")

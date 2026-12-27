@@ -75,73 +75,24 @@ static func title(assets: FMPrivateRetailAssets, prompt: float, dim := 0) -> FMH
 	return list
 
 
-static func menu(assets: FMPrivateRetailAssets, profile: bool, selected: int) -> FMHdList:
+## `moved` holds each row's place while the rows slide. `echoes` are the
+## fading copies they leave behind.
+static func menu(assets: FMPrivateRetailAssets, profile: bool, selected: int, moved := [], echoes := []) -> FMHdList:
 	var list := title(assets,0,16)
 	var atlas := page(assets,FMRetailMainMenu.ATLAS_ASSET_ID)
-	if profile:
-		for i in FMRetailMainMenu.PROFILE_FRAGMENTS.size():
-			for f in FMRetailMainMenu.PROFILE_FRAGMENTS[i][int(i!=selected)]:
-				_put(list,atlas,Rect2(f[0],f[1],f[4],f[5]),Rect2(f[2],f[3],f[4],f[5]))
-		return list
-	for i in FMRetailMainMenu.ORDERED_ACTION_IDS.size():
-		var id: String = FMRetailMainMenu.ORDERED_ACTION_IDS[i]
-		var rows: Array = FMRetailMainMenu.RAW_SELECTED_FRAGMENTS[id]
-		if i!=selected:
-			rows = FMRetailMainMenu.RAW_UNSELECTED_PANEL_FRAGMENTS[id]+FMRetailMainMenu.RAW_UNSELECTED_TEXT_FRAGMENTS.get(id,[])
-		for pair in rows:
-			_put(list,atlas,pair[0],pair[1])
+	for echo in echoes:
+		for pair in FMRetailMainMenu.row_fragments(echo[0],echo[1],echo[2],true):
+			_put(list,atlas,Rect2(pair[0].position+Vector2(echo[3],0),pair[0].size),pair[1],echo[4]/128.0,FMHdList.Blend.ADD)
+	for row in (FMRetailMainMenu.PROFILE_ACTIONS if profile else FMRetailMainMenu.ORDERED_ACTION_IDS).size():
+		var away: int = moved[row] if row<moved.size() else 0
+		if absi(away)<320:
+			for pair in FMRetailMainMenu.row_fragments(profile,row,int(row!=selected)):
+				_put(list,atlas,Rect2(pair[0].position+Vector2(away,0),pair[0].size),pair[1])
 	return list
 
 
 static func _glow(list: FMHdList, from: Vector2, to: Vector2, start: float, finish: float) -> void:
 	list.line(from,to,Color(0,start/255.0,0),Color(0,finish/255.0,0))
-
-
-static func name_entry(assets: FMPrivateRetailAssets, screen: FMRetailNameEntry) -> FMHdList:
-	var list := FMHdList.new()
-	_put(list,page(assets,"name-entry-background-left"),Rect2(0,0,256,240),Rect2(0,0,256,240),0.5)
-	_put(list,page(assets,"name-entry-background-right"),Rect2(256,0,64,240),Rect2(0,0,64,240),0.5)
-	var font := page(assets,"retail-font-page")
-	for row in FMRetailNameEntry.ROWS.size():
-		for column in FMRetailNameEntry.ROWS[row].length():
-			var glyph := Rect2(FMRetailNameEntry.large_glyph(FMRetailNameEntry.ROWS[row][column]))
-			if glyph.has_area():
-				_put(list,font,Rect2(Vector2(22+20*column,24+18*row),glyph.size),glyph)
-	var orange := page(assets,"retail-font-orange")
-	for at in [[176,262,96],[192,282,96],[224,264,132],[240,280,132]]:
-		_put(list,orange,Rect2(at[1],at[2],16,16),Rect2(at[0],120,16,16))
-	for i in FMRetailNameEntry.MAX_NAME_LENGTH:
-		var glyph := Rect2(FMRetailNameEntry.large_glyph(screen._slots[i]))
-		if glyph.has_area():
-			_put(list,font,Rect2(Vector2(112+i*16,204),glyph.size),glyph)
-	_put(list,page(assets,"name-entry-cursor"),Rect2(107+screen._caret*16,199,32,32),Rect2(144,128,32,32),1.0,FMHdList.Blend.AVERAGE)
-	var center := Vector2(30+screen._selection.x*20,32+screen._selection.y*18)
-	var half := 9
-	if screen._selection.x>=12:
-		center = Vector2(280,140) if screen._selection.y==6 else Vector2(270+(screen._selection.x-12)*20,104)
-		if screen._selection.y==6:
-			half = 19
-	_glow(list,center+Vector2(half-3,0),Vector2(320,center.y),255,0)
-	_glow(list,center-Vector2(half-3,0),Vector2(0,center.y),255,0)
-	_glow(list,center+Vector2(0,6),Vector2(center.x,192),255,0)
-	_glow(list,center-Vector2(0,6),Vector2(center.x,0),255,0)
-	for sx in [-1,1]:
-		for sy in [-1,1]:
-			var corner := center+Vector2(sx*half,sy*9)
-			_glow(list,center+Vector2(sx*half,sy*5),corner,255,255)
-			_glow(list,corner,corner-Vector2(sx*4,0),255,255)
-	if screen._prompt:
-		for pair in FMRetailStoryDialogue.FRAME_PALETTE_0:
-			_put(list,page(assets,"story-panel-page-palette-0"),Rect2(pair[0].position,pair[1].size),pair[1])
-		for pair in FMRetailStoryDialogue.FRAME_PALETTE_1:
-			_put(list,page(assets,"story-panel-page-palette-1"),Rect2(pair[0].position,pair[1].size),pair[1])
-		var text := "Input your NAME!"
-		for i in text.length():
-			var glyph := FMRetailBitmapFont.glyph_source(text[i])
-			if glyph.has_area():
-				_put(list,font,Rect2(Vector2(56+i*8,186),glyph.size),glyph)
-		_put(list,page(assets,"general-ui-icon-page"),Rect2(288,208,16,16),Rect2(16,48,16,16))
-	return list
 
 
 ## One card picture as an ordinary texture, for the library and Studio.

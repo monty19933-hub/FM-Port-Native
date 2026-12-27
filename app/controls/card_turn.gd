@@ -7,17 +7,16 @@ extends RefCounted
 const CARD := [142,142,142,142,124,106,88,72,56,42,30,20,12,6,2,0]
 const PANEL := [180,180,180,180,157,134,112,91,71,54,38,25,15,7,2,0]
 const PANEL_OUT := [0,2,7,14,24,37,53,70,90,111,133,156]
-const CARD_OUT := [0,2,5,11,19,30,42,56,71,88,105]
+const CARD_OUT := [0,2,5,11,19,30,42,56,71,88,105,123]
 const TURN := 15
 const SETTLED := 26
 const CLOSED := 11
 const PLACE := Vector2i(2,24)
-## The card stands slightly in front of its axis and turns 16.875 degrees
-## per step. Every piece is an 8x8 grid with whole-pixel corners.
-const CENTER := Vector2(74,124)
-const DISTANCE := 304.0
-const DEPTH := -2.0
-const ANGLE := TAU*192/4096
+## The card turns 16.875 degrees per step around a line two pixels left of
+## its middle. Every piece is an 8x8 grid with whole-pixel corners.
+const CENTER := Vector2i(72,122)
+const DISTANCE := 300
+const ANGLE := 192
 const BLOCKS := [[0,0,128,128,128,128],[128,0,144,0,16,128],[128,128,176,0,16,72],
 	[0,128,0,0,128,64],[0,192,192,0,64,8],[64,192,192,8,64,8]]
 
@@ -56,11 +55,12 @@ static func dim(r: FMDuelRaster, level: int, x := 0, width := 320) -> void:
 		r.darken(ink,y*320+x,y*320+x+width)
 
 
-static func opening(r: FMDuelRaster, card: Dictionary, step: int, number := 0) -> void:
+## `dark` is the shade below the card. TRADE and BUILD DECK differ a little.
+static func opening(r: FMDuelRaster, card: Dictionary, step: int, dark := -1) -> void:
 	_prepare(r,card)
 	if step<=0:
 		return
-	dim(r,mini(191,16*maxi(1,step-1)))
+	dim(r,dark if dark>=0 else mini(191,16*maxi(1,step-1)))
 	reveal(r,card,step)
 
 
@@ -78,12 +78,12 @@ static func reveal(r: FMDuelRaster, card: Dictionary, step: int) -> void:
 	_panel(r,card,PANEL[mini(step,TURN)])
 
 
-static func closing(r: FMDuelRaster, card: Dictionary, step: int) -> void:
-	if step>=CLOSED:
+static func closing(r: FMDuelRaster, card: Dictionary, step: int, steps := CLOSED) -> void:
+	if step>=steps:
 		return
 	dim(r,maxi(0,159-16*step))
-	_lay(r,card,"front",CARD_OUT[step])
-	_panel(r,card,PANEL_OUT[step])
+	_lay(r,card,"front",CARD_OUT[maxi(0,step)])
+	_panel(r,card,PANEL_OUT[maxi(0,step)])
 
 
 static func _panel(r: FMDuelRaster, card: Dictionary, dx: int) -> void:
@@ -235,7 +235,7 @@ static func _covered(pixels: PackedInt32Array) -> Rect2i:
 
 
 static func _turn(r: FMDuelRaster, card: Dictionary, step: int) -> void:
-	var front := step*ANGLE>PI/2
+	var front := step*ANGLE>1024
 	var list := r.hd
 	r.hd = null
 	if list:
@@ -248,8 +248,8 @@ static func _turn(r: FMDuelRaster, card: Dictionary, step: int) -> void:
 		else:
 			back(flat)
 		var corners := []
-		for at in [Vector2(-72,-100),Vector2(72,-100),Vector2(-72,100),Vector2(72,100)]:
-			corners.append(_project(at,step,front))
+		for at in [Vector2i(-70,-98),Vector2i(74,-98),Vector2i(-70,102),Vector2i(74,102)]:
+			corners.append(_project(at,step,front,false))
 		list.warp(FMHdList.capture(flat.hd,Rect2(2,24,144,200)),Rect2(0,0,1,1),corners)
 	if front:
 		r.folded = _piece.bind(r,step,true)
@@ -262,12 +262,29 @@ static func _turn(r: FMDuelRaster, card: Dictionary, step: int) -> void:
 	r.hd = list
 
 
-static func _project(at: Vector2, step: int, front: bool) -> Vector2:
-	var c := cos(step*ANGLE)
-	var s := sin(step*ANGLE)
-	var x := -at.x if front else at.x
-	var zoom := DISTANCE/(DISTANCE-x*s+DEPTH*c)
-	return CENTER+Vector2(x*c+DEPTH*s,at.y)*zoom
+# The console works with whole numbers: twelve bits for the angle, sixteen for
+# the depth. Remastered graphics keep the fractions.
+static func _project(at: Vector2i, step: int, front: bool, whole := true) -> Vector2:
+	var angle := (step*ANGLE-(2048 if front else 0))*TAU/4096
+	if not whole:
+		return Vector2(CENTER)+Vector2(at.x*cos(angle),at.y)*DISTANCE/(DISTANCE-at.x*sin(angle))
+	var x := (roundi(cos(angle)*4096)*at.x)>>12
+	var depth := ((DISTANCE<<12)-roundi(sin(angle)*4096)*at.x)>>12
+	var zoom := _quotient(DISTANCE,depth)
+	return Vector2(CENTER+Vector2i((x*zoom)>>16,(at.y*zoom)>>16))
+
+
+# The documented division of the console's geometry unit: a coarse
+# reciprocal and two steps of Newton's method.
+static func _quotient(near: int, depth: int) -> int:
+	var shift := 0
+	while depth<<shift<0x8000:
+		shift += 1
+	var d := depth<<shift
+	var guess := maxi(0,((0x40000/(((d-0x7fc0)>>7)+0x100)+1)/2)-0x101)+0x101
+	var fine := (0x2000080-d*guess)>>8
+	fine = (0x80+fine*guess)>>8
+	return mini(0x1ffff,((near<<shift)*fine+0x8000)>>16)
 
 
 # The console halves each edge three times, rounding down.
@@ -284,7 +301,7 @@ static func _split(from: int, to: int, parts: int) -> PackedInt32Array:
 
 static func _piece(page: int, clut: int, place: Rect2i, uv: Vector2i, p8: bool, subtract: bool, stride: int, r: FMDuelRaster, step: int, front: bool) -> void:
 	var parts := 8 if maxi(place.size.x,place.size.y)>=64 else 1
-	var left := place.position-Vector2i(CENTER)
+	var left := place.position-CENTER
 	var xs := _split(left.x,left.x+place.size.x,parts)
 	var ys := _split(left.y,left.y+place.size.y,parts)
 	var us := _split(uv.x,uv.x+place.size.x-1,parts)
@@ -312,8 +329,8 @@ static func _piece(page: int, clut: int, place: Rect2i, uv: Vector2i, p8: bool, 
 			var far := Vector2i(2*i+1,2*j+1)-near
 			var t := [clut]
 			for k in [far,Vector2i(near.x,far.y),Vector2i(far.x,near.y),near]:
-				var p := _project(Vector2(xs[k.x],ys[k.y]),step,front)
-				t.append_array([floori(p.x),floori(p.y),us[k.x],vs[k.y],128])
+				var p := _project(Vector2i(xs[k.x],ys[k.y]),step,front)
+				t.append_array([int(p.x),int(p.y),us[k.x],vs[k.y],128])
 			r._triangle(t,1,6,11)
 			r._triangle(t,6,11,16)
 	r.subtract_texture = false

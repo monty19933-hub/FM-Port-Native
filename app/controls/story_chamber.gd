@@ -198,7 +198,7 @@ func present(st: FMOpeningStory, t: int) -> void:
 				st.elapsed = t-times[2]
 				st._dialogue_at(int(st.elapsed),true)
 			else:
-				st.menu_time = (t-times[2])*2
+				st.menu_time = st.pulse
 				st._render()
 		else:
 			st.pan_time = _light(t)

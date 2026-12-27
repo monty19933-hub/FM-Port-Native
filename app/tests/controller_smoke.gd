@@ -56,6 +56,43 @@ func pad(index: JoyButton, times := 1) -> void:
 		tap(index)
 		await process_frame
 		await process_frame
+		await settle()
+
+
+## Like a player, wait until the rows, fades and boxes have stopped.
+func settle() -> void:
+	var end := Time.get_ticks_msec()+9000
+	while moving() and Time.get_ticks_msec()<end:
+		await process_frame
+
+
+func moving() -> bool:
+	if app.find_child("PageCurtain",true,false):
+		return true
+	if menu() and menu().act!=menu().Act.IDLE:
+		return true
+	var naming := find("RetailNameEntry") as FMRetailNameEntry
+	if naming and naming.is_visible_in_tree() and naming.moving():
+		return true
+	var title = find("NativeExactRetailTitle")
+	if title and title._handover>=0:
+		return true
+	for page in [app.get_node_or_null("CampaignDeck"),find("BattlePreparation"),find("CardLibrary")]:
+		if page and page.mode in [page.Screen.OPEN,page.Screen.LEAVE]:
+			return true
+		if page and page.name!="CardLibrary":
+			if page.mode==page.Screen.LIST and not page._ready_to_move():
+				return true
+			if page.mode==page.Screen.INSPECT and (page.closing or page.since<80):
+				return true
+	for page in [find("FreeDuelFramebuffer"),find("PasswordFramebuffer")]:
+		if page and page.way:
+			return true
+	var told := find("OpeningStory") as FMOpeningStory
+	var box := find("SaveBox") as FMSaveBox
+	if told and not box and (told.stage!=null or told.parting):
+		return true
+	return box!=null and (box.box.moving() or not (box.step==box.Step.TOLD or (box.step in [box.Step.ASK,box.Step.AGAIN] and box.box.row>=0)))
 
 
 func stick(axis: JoyAxis, values: Array) -> void:
@@ -70,6 +107,15 @@ func stick(axis: JoyAxis, values: Array) -> void:
 
 func find(id: String) -> Node:
 	return app.screen_host.find_child(id,true,false)
+
+
+func until(ready: Callable, label: String, limit := 8.0) -> bool:
+	var end := Time.get_ticks_msec()+int(limit*1000)
+	while not ready.call():
+		if Time.get_ticks_msec()>end:
+			return check(false,label)
+		await process_frame
+	return true
 
 
 func menu() -> FMRetailMainMenu:
@@ -136,18 +182,29 @@ func new_game() -> void:
 	var editor := find("RetailNameEntry") as FMRetailNameEntry
 	if not check(editor!=null,"Cross does not choose NEW GAME"):
 		return
+	await settle()
 	await pad(JOY_BUTTON_A)
+	check(not editor._prompt,"Cross does not close the box")
 	await pad(JOY_BUTTON_A)
 	await stick(JOY_AXIS_LEFT_X,[0.3,0.7,0.9,1.0,0.8,0.0])
+	await settle()
 	await pad(JOY_BUTTON_A)
 	await pad(JOY_BUTTON_DPAD_DOWN)
 	await pad(JOY_BUTTON_A)
 	var title := editor.entered_name()
 	check(title==editor.ROWS[0][0]+editor.ROWS[0][1]+editor.ROWS[1][1],"the letters came out as %s"%title)
 	await pad(JOY_BUTTON_START)
+	# NO goes back to the letters.
 	await pad(JOY_BUTTON_A)
+	check(editor._asking,"END does not ask")
+	await pad(JOY_BUTTON_DPAD_DOWN)
+	await pad(JOY_BUTTON_A)
+	check(find("DropCount")==null and not editor._asking and editor.entered_name()==title,"NO does not go back to the letters")
+	await pad(JOY_BUTTON_A)
+	await pad(JOY_BUTTON_A)
+	await until(func(): return find("DropCount")!=null,"START and Cross do not finish the name")
 	var page := find("DropCount")
-	if not check(page!=null,"START and Cross do not finish the name"):
+	if page==null:
 		return
 	# Some sticks report many steps on their way. That is one press.
 	await stick(JOY_AXIS_LEFT_X,[0.4,0.62,0.75,0.9,1.0,0.7,0.5,0.1,0.0])
@@ -157,6 +214,8 @@ func new_game() -> void:
 	await pad(JOY_BUTTON_B)
 	check(find("DropCount")==null and editor.is_visible_in_tree() and editor.entered_name()==title,"Circle does not go back to the name")
 	await pad(JOY_BUTTON_A)
+	await pad(JOY_BUTTON_A)
+	await until(func(): return find("DropCount")!=null,"the name cannot be given again")
 	page = find("DropCount")
 	button(JOY_BUTTON_DPAD_RIGHT,true)
 	await create_timer(0.9).timeout
@@ -169,6 +228,7 @@ func new_game() -> void:
 	page.change(4)
 	await pad(JOY_BUTTON_DPAD_RIGHT)
 	await pad(JOY_BUTTON_A)
+	await until(func(): return find("OpeningStory")!=null,"the story does not open")
 	var state: Dictionary = app.bridge.campaign_status(cache,slot)
 	check(state.ok and state.get("drops")==5 and state.profile_name==title and find("OpeningStory")!=null,"Cross does not begin the campaign")
 
@@ -182,7 +242,7 @@ func story() -> void:
 			fought = await duel(4)
 			break
 		var page := find("OpeningStory") as FMOpeningStory
-		if app.has_node("CampaignDeck"):
+		if app.has_node("CampaignDeck") or find("BattlePreparation"):
 			await pad(JOY_BUTTON_B)
 		elif page and page.city:
 			break
@@ -227,13 +287,19 @@ func shop() -> void:
 			await pad(JOY_BUTTON_A)
 	if not check(page!=null and page.page==page.shop_page,"the card shop was not reached"):
 		return
-	var modes: Dictionary = page.shop.Mode
+	# SAVE asks in the same yellow box as the main menu, twice.
+	var from: int = app.campaign_state.revision
 	await pad(JOY_BUTTON_A)
-	check(page.shop.panel==modes.SAVE,"Cross does not choose SAVE")
-	await pad(JOY_BUTTON_A)
-	check(page.shop.panel==modes.SAVED,"Cross does not save")
-	await pad(JOY_BUTTON_A)
-	check(page.shop.panel==modes.MENU,"Cross does not close the message")
+	var box := find("SaveBox") as FMSaveBox
+	if check(box!=null,"Cross does not choose SAVE"):
+		for step in [FMSaveBox.Step.ASK,FMSaveBox.Step.AGAIN]:
+			await until(func(): return box.step==step and box.row_ready(),"the box does not ask")
+			await pad(JOY_BUTTON_A)
+		await until(func(): return box.step==FMSaveBox.Step.TOLD and not box.box.moving(),"Cross does not save",12)
+		check(box.done,"the shop does not save")
+		await pad(JOY_BUTTON_A)
+		await until(func(): return find("SaveBox")==null,"Cross does not close the message")
+	check(app.campaign_state.revision==from and not page.parting,"saving changes the campaign")
 	await stick(JOY_AXIS_LEFT_Y,[0.7,1.0,0.2,0.0])
 	check(page.selected==1,"the stick does not move in the shop")
 	await pad(JOY_BUTTON_A)
@@ -241,7 +307,14 @@ func shop() -> void:
 	await pad(JOY_BUTTON_B)
 	check(not app.has_node("CampaignDeck"),"Circle does not leave the deck")
 	page = find("OpeningStory") as FMOpeningStory
-	await pad(JOY_BUTTON_DPAD_DOWN,2)
+	for n in 8:
+		# The keeper greets the player again.
+		if page.page==page.shop_page:
+			break
+		await pad(JOY_BUTTON_A)
+	check(page.page==page.shop_page and page.selected==0,"the shop does not come back after the deck")
+	await pad(JOY_BUTTON_DPAD_DOWN,5)
+	check(page.selected==3,"the menu does not end at its last row")
 	await pad(JOY_BUTTON_A)
 	for n in 60:
 		page = find("OpeningStory") as FMOpeningStory
@@ -325,6 +398,9 @@ func insert(file: String, profile := true) -> void:
 	await pad(JOY_BUTTON_START)
 	await go_to("load")
 	await pad(JOY_BUTTON_START)
+	check(find("SaveBox")!=null,"LOAD does not ask")
+	await pad(JOY_BUTTON_START)
+	await pad(JOY_BUTTON_A)
 	check(not profile or menu()!=null and menu().profile,"LOAD does not open the profile")
 
 
@@ -357,6 +433,8 @@ func menus() -> void:
 			break
 		await pad(JOY_BUTTON_DPAD_RIGHT if n%5<4 else JOY_BUTTON_DPAD_DOWN)
 	await pad(JOY_BUTTON_A)
+	check(find("BattlePreparation")!=null,"the deck does not appear before the duel")
+	await pad(JOY_BUTTON_B)
 	if check(app.native_table!=null,"Cross does not choose an opponent"):
 		check(await duel(3)==3,"the duel stopped")
 		# SELECT lists the moves, and the list works with a controller, too.
@@ -387,6 +465,8 @@ func menus() -> void:
 	await pad(JOY_BUTTON_A)
 	var list = app.get_node_or_null("CampaignDeck")
 	if check(list!=null,"BUILD DECK does not open"):
+		await pad(JOY_BUTTON_DPAD_RIGHT)
+		check(list.side==0,"RIGHT does not show the deck")
 		var at: int = list.cursor[list.side]
 		await pad(JOY_BUTTON_DPAD_DOWN)
 		check(list.cursor[list.side]==at+1,"the directions do not move in the deck")
@@ -401,39 +481,46 @@ func menus() -> void:
 		await pad(JOY_BUTTON_A)
 		check(list.deck.size()!=cards or list.side!=chest or list.mode!=list.Screen.LIST,"Cross does not move a card")
 		for n in 4:
-			if app.has_node("CampaignDeck") and list.mode==list.Screen.LIST:
+			if not app.has_node("CampaignDeck"):
+				break
+			if list.mode==list.Screen.LIST:
 				await pad(JOY_BUTTON_B)
-			elif app.has_node("CampaignDeck"):
+			else:
 				await pad(JOY_BUTTON_DPAD_DOWN)
 				await pad(JOY_BUTTON_A)
 		check(not app.has_node("CampaignDeck"),"the deck cannot be left")
 	await insert(free)
 	await go_to("library")
 	await pad(JOY_BUTTON_A)
-	if check(find("NativeCardLibraryScreen")!=null,"LIBRARY does not open"):
-		await pad(JOY_BUTTON_DPAD_DOWN,3)
-		check(app.selected_card_index==3,"the directions chose card %d"%app.selected_card_index)
+	var album = find("CardLibrary")
+	if check(album!=null,"LIBRARY does not open"):
+		await pad(JOY_BUTTON_DPAD_DOWN)
+		await create_timer(0.2).timeout
+		check(album._index()==10,"the directions chose cell %d"%album._index())
 		await pad(JOY_BUTTON_RIGHT_SHOULDER)
-		check(app.selected_card_index>6,"R1 does not turn a page")
-		await pad(JOY_BUTTON_LEFT_SHOULDER,2)
+		await create_timer(0.5).timeout
+		check(album.row>=8,"R1 does not turn a page, row %d"%album.row)
+		album.mark(album.found.keys().filter(func(i): return album.raster.type_index(album.cards[i])<20)[0])
 		await pad(JOY_BUTTON_A)
-		if check(find("LibraryMonster")!=null,"Cross does not show the monster"):
-			await create_timer(0.3).timeout
-			for n in 6:
-				if find("LibraryMonster"):
-					await pad(JOY_BUTTON_B)
-			check(find("LibraryMonster")==null,"Circle does not close the monster")
+		await create_timer(3.0).timeout
+		check(album.mode==album.Screen.CARD,"Cross does not show the card")
 		await pad(JOY_BUTTON_DPAD_RIGHT)
-		var button_now := root.gui_get_focus_owner() as Button
-		check(button_now!=null,"the buttons of the library cannot be reached")
+		await create_timer(0.5).timeout
+		check(album.mode==album.Screen.ROOM,"RIGHT does not show the monster")
+		for n in 40:
+			if album.mode==album.Screen.GRID:
+				break
+			await pad(JOY_BUTTON_B)
+			await create_timer(0.1).timeout
+		check(album.mode==album.Screen.GRID,"Circle does not put the card back")
 		await pad(JOY_BUTTON_B)
-		check(menu()!=null,"Circle does not leave the library")
+		check(menu()!=null and menu().profile,"Circle does not leave the library")
 	await insert(free)
 	await go_to("save")
 	await pad(JOY_BUTTON_A)
-	if check(dialog()!=null,"SAVE says nothing"):
-		await pad(JOY_BUTTON_A)
-		check(dialog()==null,"Cross does not close the message")
+	if check(find("SaveBox")!=null,"SAVE says nothing"):
+		await pad(JOY_BUTTON_A,3)
+		check(find("SaveBox")==null,"Cross does not close the message")
 	await pad(JOY_BUTTON_BACK)
 	if check(dialog("AutosaveList")!=null,"SELECT does not list the autosaves"):
 		await pad(JOY_BUTTON_B)
@@ -520,8 +607,7 @@ func options() -> void:
 	await go_to("new_game")
 	await pad(JOY_BUTTON_A,3)
 	await pad(JOY_BUTTON_START)
-	await pad(JOY_BUTTON_A)
-	await pad(JOY_BUTTON_A)
+	await pad(JOY_BUTTON_A,3)
 	if check(dialog()!=null,"NEW GAME does not ask about the old save"):
 		await pad(JOY_BUTTON_B)
 		check(dialog()==null and FileAccess.get_sha256(slot)==before and find("DropCount")!=null,"Circle does not keep the old save")

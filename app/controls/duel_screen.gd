@@ -707,7 +707,10 @@ func _measured_cues(sequence: Array[Dictionary]) -> void:
 
 func _voice(slot: int, index: int) -> void:
 	var rig := arena.rigs[slot]
-	sound.play_sample(rig.sample_audio(index),rig.sample_level(index))
+	var sample := rig.sample_audio(index)
+	if sample:
+		var rule := rig.sample_rule(index)
+		sound.play_sample(sample,rig.sample_level(index),64+96*slot+index,rule.x,rule.y)
 
 
 func _model_sound(clip: Dictionary, old: int) -> void:
@@ -718,8 +721,8 @@ func _model_sound(clip: Dictionary, old: int) -> void:
 			if old<e[0] and tick>=e[0] and e[0]<clip.length:
 				match e[1]:
 					-3: sound.cue("circle")
-					-2: sound.pulse("flames",e[2]==1)
-					-1: sound.pulse("vanish",e[2]==1)
+					-2: sound.cue("flames")
+					-1: sound.cue("vanish")
 					_: _voice(e[1],e[2])
 		return
 	if clip.has("reaction"):
@@ -730,7 +733,7 @@ func _model_sound(clip: Dictionary, old: int) -> void:
 		var fire := 135 if clip.lead==271 else 133
 		for i in 10:
 			if old<fire+9*i and tick>=fire+9*i:
-				sound.pulse("flames",i==0)
+				sound.cue("flames")
 	var rig := arena.rigs[clip.slot]
 	for cue in rig.sounds:
 		if cue[0]==clip.track and old-clip.lead<cue[1] and tick-clip.lead>=cue[1]:

@@ -197,7 +197,12 @@ const PATHS := {
 }
 
 
-func draw(r: FMDuelRaster, place: int, tick: int, arrow_age: int, dest := -1, step := 0) -> void:
+## Once a place is `chosen` only its name stays.
+func draw(r: FMDuelRaster, place: int, tick: int, arrow_age: int, dest := -1, step := 0, chosen := false) -> void:
+	if chosen:
+		var label: String = labels[world if world>=0 else place]
+		r.text(label,160-label.length()*4-4*int(world<0 and place==3 and not ruined),26)
+		return
 	var pos: Vector2i = anchors[place] if world<0 else Vector2i(160,120)
 	var moving := dest>=0 and step<5
 	if moving and step>=0:

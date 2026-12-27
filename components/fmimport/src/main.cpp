@@ -1,4 +1,5 @@
 #include "fmimport/importer.hpp"
+#include "fmimport/movie.hpp"
 #include "fmimport/music.hpp"
 #include <charconv>
 #include "../../platform/native_io.hpp"
@@ -37,6 +38,7 @@ void usage(std::ostream& out) {
     out << "fm-import - Yu-Gi-Oh! Forbidden Memories preservation importer\n\n"
         << "Usage:\n"
         << "  fm-import music <private-cache-directory> <number> <new.wav>\n"
+        << "  fm-import movie <private-cache-directory> <new-pictures.bin> <new.wav>\n"
         << "  fm-import inspect <disc.cue>\n"
         << "  fm-import import  <disc.cue> --cache <private-cache-directory>\n"
         << "  fm-import upgrade-native <disc.cue> --cache <private-cache-directory>\n"
@@ -123,6 +125,13 @@ int main(int argc, char** argv) {
             std::cout << "{\"ok\":true,\"frames\":" << result.frames
                       << ",\"loop_begin\":" << result.loop_begin << ",\"loop_end\":" << result.loop_end
                       << ",\"notes\":" << result.notes << "}\n";
+            return 0;
+        }
+        if (argc == 5 && std::string_view(argv[1]) == "movie") {
+            const auto result = fmimport::render_movie(fmplatform::path_from_utf8(argv[2]),
+                fmplatform::path_from_utf8(argv[3]), fmplatform::path_from_utf8(argv[4]));
+            std::cout << "{\"ok\":true,\"pictures\":" << result.pictures << ",\"samples\":"
+                      << result.samples << ",\"rate\":" << result.rate << "}\n";
             return 0;
         }
         const auto args = parse_arguments(argc, argv);

@@ -22,6 +22,7 @@ var move := Move.GONE
 var age := 0
 var lines: Array = []
 var prompt := false
+var outside: Array[Vector2i] = []
 
 
 static func message(value: String) -> Array:
@@ -127,21 +128,28 @@ static func paint(r: FMDuelRaster, text: Array, arrow := -1) -> void:
 		r._sprite(r.ICON,0xb60880,272,112,cell[0],cell[1],16,16)
 
 
+func _write(r: FMDuelRaster) -> void:
+	paint(r,lines,age/8 if prompt else -1)
+
+
 func _draw_box() -> void:
 	raster.clear()
-	raster.pixels.fill(-1)
-	paint(raster,lines,age/8 if prompt else -1)
-	# Everything around the box stays transparent.
-	var drawn := raster.pixels.duplicate()
-	for i in drawn.size():
-		if drawn[i]<0:
-			raster.pixels[i] = 0
+	if outside.is_empty():
+		raster.pixels.fill(-1)
+	_write(raster)
+	if outside.is_empty():
+		# Everything around the box stays transparent.
+		for y in AREA.size.y:
+			for x in AREA.size.x:
+				if raster.pixels[(y+AREA.position.y)*320+x+AREA.position.x]<0:
+					outside.append(Vector2i(x,y))
+		for i in raster.pixels.size():
+			if raster.pixels[i]<0:
+				raster.pixels[i] = 0
 	var whole := raster.image()
 	var part := whole.get_region(AREA)
-	for y in AREA.size.y:
-		for x in AREA.size.x:
-			if drawn[(y+AREA.position.y)*320+x+AREA.position.x]<0:
-				part.set_pixel(x,y,Color.TRANSPARENT)
+	for at in outside:
+		part.set_pixelv(at,Color.TRANSPARENT)
 	FMHdView.put(display,part)
 	var record: FMHdList = whole.get_meta("hd") if whole.has_meta("hd") else null
 	var view := FMHdView.attach(display,record)

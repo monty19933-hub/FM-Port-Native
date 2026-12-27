@@ -2,6 +2,9 @@ class_name FMRetailTitleScreen
 extends Control
 
 signal start_pressed
+## Nobody pressed START for a while, and the title has gone dark.
+signal idled
+var sound: FMDiscAudio
 
 const LOGICAL_SIZE := Vector2i(320, 240)
 const TRACE_LAYOUT_ID := "slus-01411-title-gpu-v1"
@@ -10,6 +13,10 @@ const DITHER_MATRIX := [-4, 0, -3, 1, 2, -2, 3, -1, -3, 1, -4, 0, 3, -1, 2, -2]
 # title trace. Presentation ticks never feed the deterministic gameplay core.
 const PRESENTATION_FRAME_RATE := 53693175.0 / (3413.0 * 263.0)
 const PROMPT_CYCLE_FRAMES := 124
+## The movie's white picture fades off the title, and after this many fields
+## without START the movie comes back.
+const FLASH := 21
+const PATIENCE := 3005
 const PROMPT_ATLAS_ORIGIN := Vector2(128, 128)
 
 const BACKGROUND_RECTS := [
@@ -47,6 +54,11 @@ var _prompt_sprites: Array[Sprite2D] = []
 var _prompt_textures: Dictionary = {}
 var _prompt_elapsed := 0.0
 var _prompt_shade := 128
+## Set when there is a movie to go back to.
+var attract := false
+var _flash := -1.0
+var _white: ColorRect
+var _falling := false
 
 
 func configure(asset_service: FMPrivateRetailAssets) -> void:
@@ -150,10 +162,77 @@ func _build_exact_frame() -> void:
 	refresh_graphics()
 
 
+## START: the prompt goes out, the picture darkens to the menu's level, and
+## the menu's rows follow.
+const DIM := 16
+const HANDOVER := 21
+var _handover := -1.0
+
+
+## Come out of the movie's last picture.
+func flash() -> void:
+	if not _content_valid:
+		return
+	_white = ColorRect.new()
+	_white.name = "Flash"
+	_white.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_white.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var glow := CanvasItemMaterial.new()
+	glow.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_white.material = glow
+	_white.color = Color8(247,247,247)
+	_display.add_child(_white)
+	_flash = 0
+
+
+func _shine(delta: float) -> void:
+	_flash += delta*PRESENTATION_FRAME_RATE
+	var level := (maxi(0,243-12*int(_flash))>>3)*255/31
+	_white.color = Color8(level,level,level)
+	if _flash>=FLASH:
+		_flash = -1
+		_white.queue_free()
+
+
+var _shadow: ColorRect
+
+
+func _hand_over(delta: float) -> void:
+	_handover += delta*PRESENTATION_FRAME_RATE
+	var field := int(_handover)
+	if not _shadow:
+		_shadow = ColorRect.new()
+		_shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_shadow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var dark := CanvasItemMaterial.new()
+		dark.blend_mode = CanvasItemMaterial.BLEND_MODE_SUB
+		_shadow.material = dark
+		_display.add_child(_shadow)
+	var level := clampi(field-2,0,DIM)
+	_shadow.color = Color8(level*255/31,level*255/31,level*255/31)
+	_prompt_shade = maxi(0,prompt_shade_at_frame(int(_prompt_elapsed*PRESENTATION_FRAME_RATE))-16*maxi(0,field-1))
+	for sprite in _prompt_sprites:
+		sprite.texture = _prompt_textures[128]
+		sprite.modulate = Color8(_prompt_shade*255/128,_prompt_shade*255/128,_prompt_shade*255/128)
+		sprite.visible = _prompt_shade>0
+	if FMHdScreens.active():
+		refresh_graphics()
+	if field>=HANDOVER:
+		_handover = -1
+		start_pressed.emit()
+
+
 func _process(delta: float) -> void:
+	if _handover>=0:
+		_hand_over(delta)
+	if _flash>=0:
+		_shine(delta)
 	if not _content_valid or _start_requested:
 		return
 	_prompt_elapsed += delta
+	if attract and not _falling and _prompt_elapsed*PRESENTATION_FRAME_RATE>=PATIENCE:
+		_falling = true
+		FMPageCurtain.fall(self).finished.connect(idled.emit,CONNECT_DEFERRED)
 	var shade := prompt_shade_at_frame(int(_prompt_elapsed * PRESENTATION_FRAME_RATE))
 	if shade == _prompt_shade:
 		return
@@ -308,11 +387,13 @@ func _handle_navigation_event(event: InputEvent) -> bool:
 
 
 func _request_start() -> void:
-	if _start_requested:
+	if _start_requested or _falling:
 		return
 	_start_requested = true
 	# The listener may synchronously replace the title with the menu. Claim
 	# this press before emitting so the next screen cannot also accept it.
 	if is_inside_tree():
 		get_viewport().set_input_as_handled()
-	start_pressed.emit()
+		if sound:
+			sound.cue("ok")
+	_handover = 0

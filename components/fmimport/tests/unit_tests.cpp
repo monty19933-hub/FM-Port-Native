@@ -1,4 +1,5 @@
 #include "fmimport/importer.hpp"
+#include "fmimport/movie.hpp"
 
 #include <algorithm>
 #include <array>
@@ -104,8 +105,61 @@ std::filesystem::path make_synthetic_disc(const std::filesystem::path& root) {
 
 } // namespace
 
+// Writes the movie format's sixteen-bit words, most significant bit first.
+struct BitWriter {
+    std::vector<std::uint8_t> bytes;
+    unsigned used = 0;
+    void put(unsigned value, unsigned count) {
+        while (count-- > 0) {
+            if (used % 16 == 0) bytes.insert(bytes.end(), 2, 0);
+            const auto word = bytes.size() - 2;
+            if (value >> count & 1U) bytes[word + (used % 16 < 8 ? 1 : 0)] |= std::uint8_t(0x80U >> used % 8);
+            ++used;
+        }
+    }
+};
+
+void test_movie() {
+    // A plain picture: each block is one level. DC 1 stands for 2 * 1 / 8.
+    BitWriter bits;
+    for (const unsigned value : {0x0000U, 0x3800U, 0x0010U, 0x0002U}) bits.put(value, 16);
+    for (unsigned square = 0; square < 300; ++square)
+        for (const int level : {80, -40, 100, 200, -100, -512}) {
+            bits.put(unsigned(level) & 1023U, 10);
+            // One square also has a wave across, by code and by escape.
+            if (square == 0 && level == 100) { bits.put(3, 2); bits.put(1, 1); }
+            if (square == 0 && level == 200) { bits.put(1, 6); bits.put(0, 6); bits.put(1023, 10); }
+            bits.put(2, 2);
+        }
+    const auto picture = fmimport::decode_picture(bits.bytes);
+    require(picture.size() == fmimport::movie_picture_bytes, "movie picture size failed");
+    const auto light = [&](unsigned x, unsigned y) { return int(picture[y * 320 + x]); };
+    require(light(16, 0) == 153 && light(24, 0) == 178 && light(16, 8) == 103 && light(24, 8) == 0,
+            "movie brightness failed");
+    require(picture[76800 + 2] == 118 && picture[76800 + 3] == 148, "movie color order failed");
+    // About 32 / 8 * sqrt(2) * cos(pi / 16) = 5.5 around levels of 153 and
+    // 178, less what the console loses by rounding between its two passes.
+    require(light(0, 0) == 148 && light(7, 0) == 158 && light(0, 7) == 148 && light(8, 0) == 172 && light(15, 0) == 183,
+            "movie wave failed");
+    bits.bytes.resize(bits.bytes.size() / 2);
+    bool rejected = false;
+    try { (void)fmimport::decode_picture(bits.bytes); } catch (const std::exception&) { rejected = true; }
+    require(rejected, "a torn movie picture was not rejected");
+
+    std::array<std::uint8_t, 128> group{};
+    group[4] = 0x00;            // left: plain samples, no shift
+    group[5] = 0x14;            // right: keeps 60/64 of the last sample
+    group[16] = 0x21;           // unit 0 gets 1, unit 1 gets 2
+    std::array<std::array<int, 2>, 2> history{};
+    std::vector<std::int16_t> sound;
+    fmimport::decode_sound_group(group, history, sound);
+    require(sound.size() == 224 && sound[0] == 4096 && sound[2] == 0 && sound[1] == 512 &&
+            sound[3] == 480 && sound[5] == 450, "movie sound failed");
+}
+
 int main() {
     try {
+        test_movie();
         require(fmimport::sha256_string("") ==
                     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
                 "SHA-256 empty vector failed");

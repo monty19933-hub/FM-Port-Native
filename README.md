@@ -33,8 +33,11 @@ not included and cannot be downloaded here.
 The Windows version is built on a Mac and has been checked file by file, but
 nobody has played it on Windows yet. Reports are welcome.
 
-## Current milestone: 0.12.59 — Controllers on every screen
+## Current milestone: 0.12.60 — The way the original moves
 
+The opening movie, the story's fades and walks, the menus, the deck page, the
+library and the name page now move like the original, and the music was mixed
+again. [What changed](docs/VERIFY_V01260.md).
 See [new controls, branches and remaining gaps](docs/NATIVE_V012.md).
 The whole game can be played with a [controller](docs/CONTROLLER.md).
 F2 opens Studio once the campaign has been beaten. F4 switches between the
@@ -46,7 +49,8 @@ at a story checkpoint. F6 opens the regular profile menu from the story;
 choose Campaign to resume. Studio campaigns use separate version-locked saves.
 
 See [3D controls and comparison evidence](docs/NATIVE_V011.md)
-and the comparison notes for [0.12.59](docs/VERIFY_V01259.md),
+and the comparison notes for [0.12.60](docs/VERIFY_V01260.md),
+[0.12.59](docs/VERIFY_V01259.md),
 [0.12.58](docs/VERIFY_V01258.md),
 [0.12.57](docs/VERIFY_V01257.md)
 and [0.12.56](docs/VERIFY_V01256.md).
@@ -184,7 +188,9 @@ bash scripts/build_hd_pack.sh
 
 It lists the textures every screen uses, upscales them and installs the pack
 beside the native saves as `hd-pack-v1`. Then choose OPTION, Remastered.
-A texture that is not in the pack is shown from the original.
+A texture that is not in the pack is shown from the original. After an update
+with new pages, run the same command with `FM_HD_UPDATE=1`. It only adds what
+your pack does not have yet; 0.12.60 needs 15 new textures.
 
 Create the source-clean development packages with:
 

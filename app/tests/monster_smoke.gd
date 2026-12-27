@@ -8,9 +8,7 @@ class CueSpy extends FMDiscAudio:
 	var heard: Array = []
 	func cue(key: String) -> void:
 		heard.append(key)
-	func pulse(key: String, first: bool) -> void:
-		heard.append(key if first else key+"+")
-	func play_sample(sample: AudioStreamWAV, level := 100, _repeating := false, _first := false) -> void:
+	func play_sample(sample: AudioStreamWAV, level: int, _number: int, _claim := 0, _group := 16) -> void:
 		heard.append([sample.mix_rate if sample else -1,level])
 
 
@@ -126,8 +124,8 @@ func _check_sound_clock(cache: String) -> void:
 				screen.tick = old+7
 				screen._model_sound(clip,old)
 				old = screen.tick
-		check(pillars.size()==32 and spy.heard.count("vanish")==1 and spy.heard.count("vanish+")==31,"Pillar pulse count "+str(pair))
-		check(spy.heard.count("flames")==1 and spy.heard.count("flames+")==9 and spy.heard.count("circle")==1,"Flame resets")
+		check(pillars.size()==32 and spy.heard.count("vanish")==32,"Pillar pulse count "+str(pair))
+		check(spy.heard.count("flames")==10 and spy.heard.count("circle")==1,"Flame resets")
 		var flame := 135 if pair[0]==1 else (137 if pair[0]==3 else 133)
 		check(flames==range(flame,flame+90,9),"Flame timing "+str(pair))
 		if pair==[3,9]:
@@ -934,7 +932,8 @@ func _run() -> void:
 		if id==1:
 			var high := rig.sample_audio(8)
 			var low := rig.sample_audio(9)
-			check(high!=null and low!=null and not high.data.is_empty() and high.data==low.data and high.mix_rate==12371 and low.mix_rate==5200,"Shared recording lost its second tuning")
+			var both := mini(high.data.size(),low.data.size()) if high and low else 0
+			check(both>0 and high.data.slice(0,both)==low.data.slice(0,both) and high.mix_rate==12371 and low.mix_rate==5200,"Shared recording lost its second tuning")
 		if id==3:
 			var late := rig.sample_audio(30)
 			check(rig.sample_audio(3)==null and late!=null and late.mix_rate==9033,"Sparse sample directory")

@@ -1,9 +1,20 @@
-# FM Port Native + FM Card Studio 0.12.59 development build
+# FM Port Native + FM Card Studio 0.12.60 development build
 
-New in this build: the whole game can be played with a controller. Cross or A
+New in this build: the game moves like the original. It begins with the two
+signs and the opening movie (Start skips them). In the story people walk in and
+out, change their expression, blink and speak, and places fade into each other.
+The menus slide, Build Deck, Library, Free Duel, password and the name page were
+rebuilt after the original, and the music was mixed again. Leaving Build Deck
+with forty cards now keeps them without a question. `VERIFY_V01260.md` in
+support/docs lists everything. Saves of 0.12.58 to 0.12.60 work in all three.
+
+If you built the Remastered texture pack, run `scripts/build_hd_pack.sh` from the
+source once more with `FM_HD_UPDATE=1` to add 15 new textures. Without it those
+few pieces look like the original.
+
+Since 0.12.59 the whole game can be played with a controller. Cross or A
 confirms, Circle or B goes back, and Select opens the profile menu from the
-story. `CONTROLLER.md` in support/docs lists all buttons. Saves of 0.12.58 and
-0.12.59 work in both.
+story. `CONTROLLER.md` in support/docs lists all buttons.
 
 Since 0.12.58 NEW GAME asks how many cards each win brings, 1 to 15.
 They are drawn from all of the opponent's prizes, whatever the grade; POW and

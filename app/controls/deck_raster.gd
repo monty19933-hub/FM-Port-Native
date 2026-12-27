@@ -3,6 +3,19 @@ extends FMDuelRaster
 const SHEET := 0xb58000
 const BASE := 0xb60000
 const ORDER := [[176,64],[192,64],[208,64],[224,64],[240,64],[208,112],[240,112]]
+## The small card that flies between the two boxes of the header.
+const FLIGHT := 28
+const PATH := [[Vector2i(244,22),Vector2i(34,10)],[Vector2i(3,24),Vector2i(284,12)]]
+## Where a list stands while it slides to the side.
+var page_x := 0
+const CARD := 0xb608c0
+## The deck takes three of a kind.
+const COPIES := 3
+
+
+func _sprite(page: int, clut: int, x: int, y: int, u: int, v: int, w: int, h: int, p8 := false, shade := 128, subtract := false, mirror := false, stride := 128, add := false, force_add := false) -> void:
+	super(page,clut,x+page_x,y,u,v,w,h,p8,shade,subtract,mirror,stride,add,force_add)
+
 
 func _tile(x: int, y: int, u: int, v: int, w: int, h: int, ink := BASE, shade := 128, flip := false) -> void:
 	_sprite(SHEET,ink,x,y,u,v,w,h,false,shade,false,flip)
@@ -61,6 +74,21 @@ func _number(value: int, right: int, y: int, digits := 1, shade := 128) -> void:
 		digits -= 1
 
 
+## A count in the color of a full set: twice the red, a quarter of the rest.
+func _full_count(value: int, x: int, y: int) -> void:
+	_sprite(ICON,WHITE,x,y,128+8*(value%10),112,8,8)
+	if hd:
+		var tint := hd.ops[-1].tint
+		hd.ops[-1].tint = Color(tint.r*2,tint.g/4,tint.b/4,tint.a)
+	x += page_x
+	for j in 8:
+		for i in range(maxi(0,-x),mini(8,WIDTH-x)):
+			var index := wa[ICON+(112+j)*128+(128+8*(value%10)+i>>1)]>>((i&1)*4)&15
+			var color := wa.decode_u16(WHITE+index*2)
+			if color:
+				pixels[(y+j)*WIDTH+x+i] = mini(31,(color&31)*2)|((color>>5&31)*32>>7)<<5|((color>>10&31)*32>>7)<<10
+
+
 func _select_row(chest: bool, row: int, shade: int) -> void:
 	var y := 42+22*row
 	var ink := BASE+(64 if chest else 96)
@@ -70,7 +98,7 @@ func _select_row(chest: bool, row: int, shade: int) -> void:
 		_tile(x+64+i*56,y,8,200,56,24,ink,shade)
 	var width := 24 if chest else 8
 	_tile(x+232,y,64-width,200,width,24,ink,shade)
-	var left := x+232+width
+	var left := x+232+width+page_x
 	var t := [ink,left,y,63,200,shade,left+63,y,0,200,shade,left,y+24,63,224,shade,left+63,y+24,0,224,shade]
 	surface = wa
 	surface_base = SHEET
@@ -84,7 +112,10 @@ func _row(card: Dictionary, index: int, y: int, chest: bool, copies: int, equipp
 	var shade := 64 if chest and copies==0 else 128
 	if chest:
 		_number(copies,279,y+8,1,shade)
-		_number(equipped,298,y+8,1,shade)
+		if equipped>=COPIES:
+			_full_count(equipped,298,y+8)
+		else:
+			_number(equipped,298,y+8,1,shade)
 	else:
 		_number(index+1,25,y,2)
 	var num := int(card.get("retail_id",0))
@@ -106,6 +137,11 @@ func _row(card: Dictionary, index: int, y: int, chest: bool, copies: int, equipp
 
 func draw_inventory(rows: Array, chest: bool, first: int, cursor: int, total: int, equipped: int, remaining: int, sort_key: int, pulse: int, arrow: int) -> void:
 	clear()
+	draw_list(rows,chest,first,cursor,total,equipped,remaining,sort_key,pulse,arrow,cursor)
+
+
+## One of the two lists. The scroll bar follows the cursor one field later.
+func draw_list(rows: Array, chest: bool, first: int, cursor: int, total: int, equipped: int, remaining: int, sort_key: int, pulse: int, arrow: int, bar: int) -> void:
 	for j in 7:
 		for i in 10:
 			_tile(i*32,j*32,0,224,32,32,BASE+128)
@@ -113,7 +149,7 @@ func draw_inventory(rows: Array, chest: bool, first: int, cursor: int, total: in
 		_chest_frame(arrow)
 	else:
 		_deck_frame(arrow)
-	var scroll := 41+(int(152.0*(cursor+1)/maxi(1,total)) if cursor else 0)
+	var scroll := 41+(int(152.0*(bar+1)/maxi(1,total)) if bar else 0)
 	_tile(310 if chest else 298,scroll,248,48,8,24)
 	_select_row(chest,cursor-first,pulse)
 	for i in 7:
@@ -127,3 +163,34 @@ func draw_inventory(rows: Array, chest: bool, first: int, cursor: int, total: in
 			_row(row[0],first+i,43+22*i,chest,row[1],row[2])
 	_number(remaining,22 if chest else 52,28 if chest else 23)
 	_number(equipped,292 if chest else 268,23 if chest else 28)
+
+
+## A card on its way from the deck to the chest or back. It grows for seven
+## fields, crosses the header in twelve steps and shrinks again.
+func draw_flight(to_deck: bool, age: int) -> void:
+	if age<1 or age>=FLIGHT:
+		return
+	var path: Array = PATH[int(to_deck)]
+	var at: Vector2i = path[0]
+	var size := 16
+	if age<8:
+		size = 2*age
+	elif age>20:
+		size = 2*(FLIGHT-age)
+		at = path[1]
+	else:
+		var go: Vector2i = path[1]-path[0]
+		at += Vector2i((go.x*4096/12*(age-8)+2048)>>12,(go.y*4096/12*(age-8)+2048)>>12)
+	if size==16:
+		_sprite(ICON,CARD,at.x,at.y,0,200,16,16)
+		return
+	at += Vector2i(8-size/2,8-size/2)
+	var t := [CARD]
+	for corner in 4:
+		t.append_array([at.x+(corner&1)*size,at.y+(corner>>1)*size,(corner&1)*15,200+(corner>>1)*15,128])
+	surface = wa
+	surface_base = ICON
+	_triangle(t,1,6,11)
+	_triangle(t,6,11,16)
+	surface = PackedByteArray()
+	surface_base = -1

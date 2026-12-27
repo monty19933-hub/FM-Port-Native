@@ -84,6 +84,7 @@ func _run() -> void:
 	editor.insert_character("Z")
 	_check(editor.entered_name() == "ZBCDzG", "overwrite confirmation cancellation prevented further edits")
 	editor.queue_free()
+	_moving(assets)
 	await process_frame
 	if failures.is_empty():
 		print("FM_RETAIL_NAME_ENTRY_SMOKE_OK · verified v2 assets + six-slot editing + single-submit + aspect-safe frame")
@@ -92,6 +93,99 @@ func _run() -> void:
 		for failure in failures:
 			push_error(failure)
 		quit(1)
+
+
+class Ear extends FMDiscAudio:
+	var heard: Array = []
+	func cue(key: String) -> void:
+		heard.append(CUES[key])
+
+
+## The page as a player uses it, one field after the other. The buttons, the
+## sounds and the pictures were compared with recordings of the original.
+func _moving(assets: FMPrivateRetailAssets) -> void:
+	var page := FMRetailNameEntry.new()
+	page.configure(assets)
+	root.add_child(page)
+	page.set_process(false)
+	var ear := Ear.new()
+	page.sound = ear
+	var names: Array = []
+	page.name_confirmed.connect(func(value: String) -> void: names.append(value))
+	seed(60)
+	var film := HashingContext.new()
+	film.start(HashingContext.HASH_SHA256)
+	var run := func(fields: int, watch := false) -> void:
+		for field in fields:
+			page.advance()
+			if watch:
+				page._redraw_frame()
+				var picture := page.raw_frame()
+				picture.convert(Image.FORMAT_RGBA8)
+				film.update(picture.get_data())
+	page.arrive()
+	run.call(48)
+	_check(page._box==page.Box.CLOSED, "the box is there before the page")
+	run.call(14)
+	_check(page._box==page.Box.OPEN and not page.moving(), "the box does not rise")
+	page.press("start")
+	_check(page._prompt and page._box==page.Box.OPEN, "START closes the box")
+	page.press("confirm")
+	run.call(14)
+	_check(not page._prompt and ear.heard==[11], "the box does not close")
+	# The page wraps around, and END and the arrows remember the row.
+	for walk in [["u",Vector2i(0,8)],["d",Vector2i(0,0)],["l",Vector2i(13,4)],["l",Vector2i(12,4)],["l",Vector2i(10,0)],["r",Vector2i(12,4)],["r",Vector2i(13,4)],["r",Vector2i(0,0)],
+			["d",Vector2i(0,1)],["l",Vector2i(13,4)],["d",Vector2i(12,6)],["r",Vector2i(0,6)],["l",Vector2i(12,6)],["u",Vector2i(12,4)],["l",Vector2i(10,4)],["r",Vector2i(12,4)],["u",Vector2i(12,6)],["l",Vector2i(10,6)],
+			["d",Vector2i(10,7)],["r",Vector2i(12,6)],["r",Vector2i(0,7)],["d",Vector2i(0,8)],["d",Vector2i(0,0)]]:
+		page.walk({"u":Vector2i.UP,"d":Vector2i.DOWN,"l":Vector2i.LEFT,"r":Vector2i.RIGHT}[walk[0]])
+		run.call(7)
+		_check(page.moving(), "a step is too short")
+		run.call(1)
+		_check(page._selection==walk[1] and not page.moving(), "%s leads to %s"%[walk[0],page._selection])
+	_check(ear.heard.slice(1)==Array(range(23)).map(func(_i): return 47), "the steps sound wrong")
+	ear.heard.clear()
+	# A letter flies for eight fields, then the mark moves on.
+	page.press("confirm")
+	run.call(7)
+	_check(page.entered_name().is_empty(), "a letter lands too early")
+	run.call(1)
+	_check(page.entered_name()=="A" and page.caret_index()==1 and ear.heard==[41,12], "the letter does not land")
+	run.call(20,true)
+	page.press("cancel")
+	run.call(10)
+	page.walk(Vector2i.RIGHT)
+	run.call(10,true)
+	page.press("confirm")
+	run.call(9)
+	_check(page.entered_name()=="B" and page._pieces.size()==16, "the old letter does not break")
+	run.call(34,true)
+	_check(page._pieces.is_empty(), "pieces stay in the picture")
+	ear.heard.clear()
+	page.press("cancel")
+	run.call(8)
+	page.press("cancel")
+	_check(ear.heard==[12,9], "the mark leaves the first letter")
+	page.press("start")
+	run.call(8)
+	ear.heard.clear()
+	# END asks. NO comes back, YES gives the name once.
+	page.press("confirm")
+	run.call(28,true)
+	_check(page._asking and page._box==page.Box.OPEN and ear.heard==[48], "END does not ask")
+	page.press("cancel")
+	page.walk(Vector2i.DOWN)
+	page.press("confirm")
+	run.call(20,true)
+	_check(names.is_empty() and page._box==page.Box.CLOSED and not page._asking and ear.heard==[48,6,7], "NO does not come back")
+	page.press("confirm")
+	run.call(28)
+	page.press("confirm")
+	run.call(80,true)
+	_check(names==["B"], "YES gives %s"%[names])
+	var sum := film.finish().hex_encode()
+	_check(sum=="270092b7bd3c37f7bbc3290d234184c1ddb347d5653c7f795ec25cb957be4c2a", "moving pictures changed: "+sum)
+	ear.free()
+	page.queue_free()
 
 
 func _frame_hash(editor: FMRetailNameEntry, rgb := false) -> String:

@@ -16,6 +16,22 @@ var maze := false
 var map_first := false
 var valley := false
 
+## The game itself plays every fade, walk and change of place. Wait for them
+## without spending the time they take.
+func settle() -> void:
+	for guard in 600:
+		var story := app.find_child("OpeningStory",true,false) as FMOpeningStory
+		if not story or not (story.stage or story.parting):
+			return
+		if story.stage:
+			story._process(0.2)
+		for child in story.get_children():
+			if child is FMPageCurtain:
+				child._process(0.2)
+		if story.parting:
+			await process_frame
+
+
 func _initialize() -> void:
 	rescue = not "--late" in OS.get_cmdline_user_args()
 	guest = "--guest" in OS.get_cmdline_user_args()
@@ -262,9 +278,11 @@ func _run() -> void:
 			if not ending or ending.scene_id!="epilogue":
 				break
 			for i in 32:
-				if ending.locked:
+				# The last page is gone as soon as the credits have taken over.
+				if not is_instance_valid(ending) or ending.locked:
 					break
 				ending._accept()
+				await settle()
 			var again = app.find_child("EndingFramebuffer",true,false)
 			if not again:
 				break
@@ -287,19 +305,17 @@ func _run() -> void:
 				invasion_pass = true
 				var prize: String = state.last_duel_result.reward_card_id
 				setup.side = 0
-				setup._accept()
+				setup._transfer(setup._current())
 				setup.side = 1
 				setup.cursor[1] = setup.indices[1].find(prize)
 				if setup.cursor[1]<0 or setup.deck.size()!=39: break
-				setup._accept()
+				setup._transfer(prize)
 				if setup.deck.size()!=40 or not prize in setup.deck: break
-				setup._exit()
-				if setup.mode!=setup.Screen.SAVE: break
-				setup._accept()
+				setup._leave()
 				var status: Dictionary = app.bridge.pack_campaign("status",app.cache_dir,manifest,session)
 				if not status.ok or not prize in status.equipped_deck or status.duel.state_hash!=app.campaign_state.duel.state_hash: break
 			else:
-				setup._exit()
+				setup._leave()
 			if app.campaign_state.phase!="duel": break
 			await process_frame
 			continue
@@ -332,6 +348,7 @@ func _run() -> void:
 				var speaker := story.chamber_cut.seto or story.chamber_cut.exchange!=0
 				var target := story.page
 				story._accept()
+				await settle()
 				if story.chamber_cut or story.locked or app.campaign_state.revision!=before or story._menu()!=back: break
 				if story.page!=target: break
 				if speaker:
@@ -364,6 +381,7 @@ func _run() -> void:
 					continue
 				if not story._palace.is_empty() or story.music_id()!=11: break
 				story._accept()
+				await settle()
 				if story.local_action!="world" or story.music_id()!=13: break
 				scenes["glory-visit"] = true
 				continue
@@ -439,6 +457,7 @@ func _run() -> void:
 				story.selected = selection
 			story.shown = story.pages[story.page].length()
 			story._accept()
+			await settle()
 		if step%5==0:
 			await process_frame
 	var end: Dictionary = app.campaign_state
