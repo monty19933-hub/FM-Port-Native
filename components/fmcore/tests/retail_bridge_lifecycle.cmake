@@ -1,0 +1,190 @@
+if(NOT DEFINED BRIDGE OR NOT EXISTS "${BRIDGE}")
+    message(FATAL_ERROR "BRIDGE must name the built fmcore-bridge executable")
+endif()
+if(NOT DEFINED RETAIL_CACHE OR NOT EXISTS "${RETAIL_CACHE}/catalog/native_content.json")
+    message(FATAL_ERROR "RETAIL_CACHE must name an imported cache with catalog/native_content.json")
+endif()
+if(NOT DEFINED SESSION)
+    message(FATAL_ERROR "SESSION must name an out-of-cache test save")
+endif()
+
+function(run_bridge output_var)
+    execute_process(
+        COMMAND "${BRIDGE}" ${ARGN}
+        RESULT_VARIABLE result
+        OUTPUT_VARIABLE output
+        ERROR_VARIABLE error
+    )
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "fmcore-bridge failed (${result}): ${error}\n${output}")
+    endif()
+    string(JSON ok ERROR_VARIABLE json_error GET "${output}" ok)
+    if(json_error OR NOT ok)
+        message(FATAL_ERROR "fmcore-bridge returned a failed or invalid document: ${json_error}\n${output}")
+    endif()
+    set(${output_var} "${output}" PARENT_SCOPE)
+endfunction()
+
+file(REMOVE "${SESSION}")
+run_bridge(catalog retail-catalog "${RETAIL_CACHE}")
+string(JSON catalog_schema GET "${catalog}" schema)
+string(JSON card_count GET "${catalog}" counts cards)
+string(JSON opponent_count GET "${catalog}" counts opponents)
+string(JSON fusion_count GET "${catalog}" counts fusions)
+string(JSON payload GET "${catalog}" payload_sha256)
+if(NOT catalog_schema STREQUAL "fmcore.retail-catalog.v1" OR
+   NOT card_count EQUAL 722 OR NOT opponent_count EQUAL 39 OR NOT fusion_count EQUAL 25131 OR
+   NOT payload STREQUAL "189ac80f314998beebda402838476fa02806be6b88b7d50cf124bb7454380808")
+    message(FATAL_ERROR "Retail catalog contract/count/hash gate failed")
+endif()
+
+run_bridge(created retail-duel new "${RETAIL_CACHE}" retail:duelist:01 305419896 "${SESSION}")
+string(JSON created_schema GET "${created}" schema)
+string(JSON created_hash GET "${created}" state_hash)
+string(JSON action_id GET "${created}" legal_actions 0 id)
+if(NOT created_schema STREQUAL "fmcore.retail-duel.v1" OR action_id STREQUAL "")
+    message(FATAL_ERROR "Native Free Duel creation did not expose the v1 action contract")
+endif()
+
+run_bridge(status retail-duel status "${RETAIL_CACHE}" "${SESSION}")
+string(JSON status_hash GET "${status}" state_hash)
+string(JSON status_reloaded GET "${status}" reloaded)
+if(NOT created_hash STREQUAL status_hash OR NOT status_reloaded)
+    message(FATAL_ERROR "Native Free Duel initial disk reload changed state")
+endif()
+
+run_bridge(acted retail-duel action "${RETAIL_CACHE}" "${SESSION}" "${action_id}")
+string(JSON acted_hash GET "${acted}" state_hash)
+string(JSON replay_verified GET "${acted}" replay verified)
+if(acted_hash STREQUAL created_hash OR NOT replay_verified)
+    message(FATAL_ERROR "Native action did not advance and verify replay state")
+endif()
+
+run_bridge(finished retail-duel autoplay "${RETAIL_CACHE}" retail:duelist:01 305419896 "${SESSION}")
+string(JSON winner GET "${finished}" result winner)
+string(JSON rank GET "${finished}" result rank)
+string(JSON reward GET "${finished}" result reward_card_id)
+string(JSON actions GET "${finished}" replay actions)
+string(JSON finished_verified GET "${finished}" replay verified)
+string(JSON save_reloaded GET "${finished}" save reloaded)
+if(NOT winner EQUAL 0 OR rank STREQUAL "" OR NOT reward MATCHES "^retail:" OR
+   actions LESS_EQUAL 0 OR NOT finished_verified OR NOT save_reloaded)
+    message(FATAL_ERROR "Native autoplay did not complete reward/save/replay lifecycle")
+endif()
+
+run_bridge(finished_status retail-duel status "${RETAIL_CACHE}" "${SESSION}")
+string(JSON finished_hash GET "${finished}" state_hash)
+string(JSON reloaded_hash GET "${finished_status}" state_hash)
+string(JSON reloaded_reward GET "${finished_status}" result reward_card_id)
+if(NOT finished_hash STREQUAL reloaded_hash OR NOT reward STREQUAL reloaded_reward)
+    message(FATAL_ERROR "Completed Native Free Duel changed after save/reload")
+endif()
+
+set(session_copy "${SESSION}.copy")
+file(REMOVE "${session_copy}")
+run_bridge(saved_copy retail-duel save "${RETAIL_CACHE}" "${SESSION}" "${session_copy}")
+run_bridge(loaded_copy retail-duel load "${RETAIL_CACHE}" "${session_copy}")
+string(JSON copy_hash GET "${loaded_copy}" state_hash)
+string(JSON copy_reloaded GET "${loaded_copy}" save reloaded)
+if(NOT finished_hash STREQUAL copy_hash OR NOT copy_reloaded)
+    message(FATAL_ERROR "Explicit Native Free Duel save/load changed state")
+endif()
+
+# Re-running the same seed and path must be byte-identical.
+run_bridge(finished_again retail-duel autoplay "${RETAIL_CACHE}" retail:duelist:01 305419896 "${SESSION}")
+if(NOT finished STREQUAL finished_again)
+    message(FATAL_ERROR "Native Free Duel bridge output is not deterministic")
+endif()
+
+set(other_session "${SESSION}.other-seed")
+file(REMOVE "${other_session}")
+run_bridge(other_seed retail-duel autoplay "${RETAIL_CACHE}" retail:duelist:01 305419897 "${other_session}")
+string(JSON other_hash GET "${other_seed}" state_hash)
+if(finished_hash STREQUAL other_hash)
+    message(FATAL_ERROR "Adjacent Native Free Duel seeds unexpectedly produced the same final state")
+endif()
+
+set(campaign_save "${SESSION}.campaign")
+file(REMOVE "${campaign_save}")
+run_bridge(campaign_new retail-campaign new "${RETAIL_CACHE}" "CTest Native Campaign" 305419896 "${campaign_save}")
+string(JSON campaign_schema GET "${campaign_new}" schema)
+string(JSON campaign_phase GET "${campaign_new}" phase)
+string(JSON campaign_source GET "${campaign_new}" node source_status)
+string(JSON campaign_deck_source GET "${campaign_new}" starting_deck_source_status)
+string(JSON campaign_choice GET "${campaign_new}" available_choices 0 id)
+string(JSON campaign_choice_edge GET "${campaign_new}" available_choices 0 edge_id)
+string(JSON campaign_choice_source GET "${campaign_new}" available_choices 0 source_status)
+string(JSON campaign_choice_parity GET "${campaign_new}" available_choices 0 parity_status)
+string(JSON campaign_choice_provenance GET "${campaign_new}" available_choices 0 provenance)
+if(NOT campaign_schema STREQUAL "fmcore.retail-campaign.v1" OR
+   NOT campaign_phase STREQUAL "story" OR NOT campaign_source STREQUAL "provisional" OR
+   NOT campaign_deck_source STREQUAL "provisional" OR campaign_choice STREQUAL "" OR
+   campaign_choice_edge STREQUAL "" OR NOT campaign_choice_source STREQUAL "provisional" OR
+   NOT campaign_choice_parity STREQUAL "provisional" OR campaign_choice_provenance STREQUAL "")
+    message(FATAL_ERROR "Native campaign New Game contract/provenance gate failed")
+endif()
+
+run_bridge(campaign_duel retail-campaign choose "${RETAIL_CACHE}" "${campaign_save}" "${campaign_choice}")
+string(JSON campaign_duel_phase GET "${campaign_duel}" phase)
+string(JSON campaign_action_id GET "${campaign_duel}" duel legal_actions 0 id)
+string(JSON campaign_duel_schema GET "${campaign_duel}" duel schema)
+string(JSON campaign_transition_edge GET "${campaign_duel}" transition edge_id)
+string(JSON campaign_transition_source GET "${campaign_duel}" transition source_status)
+string(JSON campaign_transition_parity GET "${campaign_duel}" transition parity_status)
+string(JSON campaign_transition_provenance GET "${campaign_duel}" transition provenance)
+if(NOT campaign_duel_phase STREQUAL "duel" OR
+   NOT campaign_duel_schema STREQUAL "fmcore.retail-duel.v1" OR campaign_action_id STREQUAL "" OR
+   NOT campaign_transition_edge STREQUAL campaign_choice_edge OR
+   NOT campaign_transition_source STREQUAL "provisional" OR
+   NOT campaign_transition_parity STREQUAL "provisional" OR campaign_transition_provenance STREQUAL "")
+    message(FATAL_ERROR "Native campaign did not enter its embedded deterministic duel")
+endif()
+
+run_bridge(campaign_action retail-campaign action "${RETAIL_CACHE}" "${campaign_save}" "${campaign_action_id}")
+string(JSON campaign_revision GET "${campaign_action}" revision)
+string(JSON campaign_action_verified GET "${campaign_action}" duel replay verified)
+if(campaign_revision LESS 2 OR NOT campaign_action_verified)
+    message(FATAL_ERROR "Native campaign action did not persist a verified replay")
+endif()
+
+run_bridge(campaign_complete retail-campaign autoplay "${RETAIL_CACHE}" "${campaign_save}")
+string(JSON campaign_complete_phase GET "${campaign_complete}" phase)
+string(JSON campaign_complete_kind GET "${campaign_complete}" node kind)
+string(JSON campaign_wins GET "${campaign_complete}" completed_duels)
+string(JSON campaign_reward_count LENGTH "${campaign_complete}" rewards)
+string(JSON campaign_save_reloaded GET "${campaign_complete}" save reloaded)
+string(JSON campaign_duel_type TYPE "${campaign_complete}" duel)
+if(NOT campaign_complete_phase STREQUAL "complete" OR
+   NOT campaign_complete_kind STREQUAL "complete" OR NOT campaign_wins EQUAL 2 OR
+   NOT campaign_reward_count EQUAL 2 OR NOT campaign_save_reloaded OR
+   NOT campaign_duel_type STREQUAL "NULL")
+    message(FATAL_ERROR "Native campaign did not complete duel/reward/progression/save lifecycle")
+endif()
+
+run_bridge(campaign_status retail-campaign status "${RETAIL_CACHE}" "${campaign_save}")
+string(JSON campaign_status_phase GET "${campaign_status}" phase)
+string(JSON campaign_status_rewards LENGTH "${campaign_status}" rewards)
+if(NOT campaign_status_phase STREQUAL "complete" OR NOT campaign_status_rewards EQUAL 2)
+    message(FATAL_ERROR "Native campaign completion changed after continue/reload")
+endif()
+
+set(campaign_copy "${SESSION}.campaign-copy")
+set(campaign_copy_two "${SESSION}.campaign-copy-two")
+file(REMOVE "${campaign_copy}" "${campaign_copy_two}")
+run_bridge(campaign_new_copy retail-campaign new "${RETAIL_CACHE}" "CTest Native Campaign" 305419896 "${campaign_copy}")
+run_bridge(campaign_complete_copy retail-campaign autoplay "${RETAIL_CACHE}" "${campaign_copy}")
+run_bridge(campaign_new_copy_two retail-campaign new "${RETAIL_CACHE}" "CTest Native Campaign" 305419896 "${campaign_copy_two}")
+run_bridge(campaign_complete_copy_two retail-campaign autoplay "${RETAIL_CACHE}" "${campaign_copy_two}")
+file(SHA256 "${campaign_copy}" campaign_hash_one)
+file(SHA256 "${campaign_copy_two}" campaign_hash_two)
+if(NOT campaign_hash_one STREQUAL campaign_hash_two)
+    message(FATAL_ERROR "Same-seed Native campaign saves are not byte deterministic")
+endif()
+
+file(REMOVE "${SESSION}")
+file(REMOVE "${session_copy}")
+file(REMOVE "${other_session}")
+file(REMOVE "${campaign_save}")
+file(REMOVE "${campaign_copy}")
+file(REMOVE "${campaign_copy_two}")
+message(STATUS "fmcore native retail bridge lifecycle passed")

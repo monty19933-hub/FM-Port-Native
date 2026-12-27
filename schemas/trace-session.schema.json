@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fm-port.local/schemas/trace-session.schema.json",
+  "title": "ReverseEngineeringTraceSession",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "session_id", "disc_sha256", "tool", "route", "events"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "session_id": { "type": "string", "minLength": 1 },
+    "disc_sha256": { "const": "6e22494a45bf50fa2d239cd3819a57163a5f9b91e0365babc3e101509b5c3a7c" },
+    "tool": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "enum": ["PCSX-Redux", "Ghidra", "DuckStation"] },
+        "version": { "type": "string" },
+        "configuration": { "type": "object" }
+      }
+    },
+    "route": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "events": {
+      "type": "array",
+      "items": { "$ref": "trace-event.schema.json" }
+    }
+  }
+}

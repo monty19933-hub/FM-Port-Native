@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fm-port.local/schemas/retail-campaign.schema.json",
+  "title": "fmcore native retail campaign response v1",
+  "oneOf": [
+    { "$ref": "#/$defs/success" },
+    { "$ref": "#/$defs/failure" }
+  ],
+  "$defs": {
+    "state_hash": { "type": "string", "pattern": "^fnv1a64:[0-9a-f]{16}$" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "retail_card_id": { "type": "string", "pattern": "^(retail:[0-9]{4}|mod:[a-z0-9._-]+:[a-z0-9._-]+)$" },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 }
+      }
+    },
+    "source_status": { "enum": ["provisional", "traced"] },
+    "parity_status": { "enum": ["provisional", "trace_captured", "retail_verified"] },
+    "phase": { "enum": ["story", "duel", "reward", "complete", "failed"] },
+    "node_kind": { "enum": ["story", "duel", "complete"] },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "title", "location", "summary", "kind", "source_status",
+        "parity_status", "provenance", "chapter", "index", "opponent_id",
+        "opponent_name"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "location": { "type": "string" },
+        "summary": { "type": "string" },
+        "kind": { "$ref": "#/$defs/node_kind" },
+        "source_status": { "$ref": "#/$defs/source_status" },
+        "parity_status": { "$ref": "#/$defs/parity_status" },
+        "provenance": { "type": "string", "minLength": 1 },
+        "chapter": { "type": "integer", "minimum": 0 },
+        "index": { "type": "integer", "minimum": 0 },
+        "opponent_id": { "type": "string" },
+        "opponent_name": { "type": "string" }
+      }
+    },
+    "choice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "label", "kind", "edge_id", "source_status",
+        "parity_status", "provenance", "target_node_id", "opponent_id",
+        "opponent_name", "unlocked", "blocked_reasons"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "kind": { "$ref": "#/$defs/node_kind" },
+        "edge_id": { "type": "string", "minLength": 1 },
+        "source_status": { "$ref": "#/$defs/source_status" },
+        "parity_status": { "$ref": "#/$defs/parity_status" },
+        "provenance": { "type": "string", "minLength": 1 },
+        "target_node_id": { "type": "string", "minLength": 1 },
+        "opponent_id": { "type": "string" },
+        "opponent_name": { "type": "string" },
+        "unlocked": { "type": "boolean" },
+        "blocked_reasons": { "type": "array", "items": { "$ref": "#/$defs/error" } }
+      }
+    },
+    "transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "edge_id", "source_status", "parity_status", "provenance",
+        "from_node_id", "to_node_id", "from_phase", "to_phase",
+        "reward_card_id", "campaign_complete"
+      ],
+      "properties": {
+        "edge_id": { "type": "string", "minLength": 1 },
+        "source_status": { "$ref": "#/$defs/source_status" },
+        "parity_status": { "$ref": "#/$defs/parity_status" },
+        "provenance": { "type": "string", "minLength": 1 },
+        "from_node_id": { "type": "string", "minLength": 1 },
+        "to_node_id": { "type": "string", "minLength": 1 },
+        "from_phase": { "$ref": "#/$defs/phase" },
+        "to_phase": { "$ref": "#/$defs/phase" },
+        "reward_card_id": { "type": "string" },
+        "campaign_complete": { "type": "boolean" }
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "actor", "other_player", "card_id", "value", "detail"],
+      "properties": {
+        "type": { "type": "string" },
+        "actor": { "type": "integer", "minimum": 0, "maximum": 1 },
+        "other_player": { "type": "integer", "minimum": 0, "maximum": 1 },
+        "card_id": { "type": "string" },
+        "value": { "type": "integer" },
+        "detail": { "type": "string" }
+      }
+    },
+    "opponent_action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "type": { "enum": ["play", "fuse", "attack", "end_turn", "position", "chain", "field_chain", "stock_set", "stock_chain", "cpu_replace", "cpu_replace_chain", "cast", "set_magic", "activate", "stock_magic"] }
+      }
+    },
+    "duel_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["winner", "rank", "reward_card_id", "reward_name", "turns", "actions"],
+      "properties": {
+        "winner": { "type": "integer", "minimum": 0, "maximum": 1 },
+        "rank": { "type": "string" },
+        "star_chips": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "reward_card_id": { "type": "string" },
+        "reward_name": { "type": "string" },
+        "rewards": { "type": "array", "maxItems": 15, "items": { "type": "string" } },
+        "turns": { "type": "integer", "minimum": 1 },
+        "actions": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "success": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema", "ok", "engine_version", "profile_name", "campaign_id",
+        "campaign_name", "campaign_hash", "campaign_source_status",
+        "campaign_parity_status", "campaign_provenance", "seed",
+        "seed_provenance", "phase", "revision", "chapter", "index",
+        "completed_duels", "completed_nodes", "rewards", "starting_deck",
+        "starting_deck_source_status", "starting_deck_provenance",
+        "source_bin_sha256", "payload_sha256", "content_hash", "node",
+        "available_choices", "transition", "events", "opponent_actions",
+        "last_duel_result", "duel", "save"
+      ],
+      "properties": {
+        "schema": { "const": "fmcore.retail-campaign.v1" },
+        "ok": { "const": true },
+        "engine_version": { "type": "string", "minLength": 1 },
+        "profile_name": { "type": "string", "minLength": 1 },
+        "campaign_id": { "type": "string", "minLength": 1 },
+        "campaign_name": { "type": "string", "minLength": 1 },
+        "campaign_hash": { "$ref": "#/$defs/state_hash" },
+        "campaign_source_status": { "$ref": "#/$defs/source_status" },
+        "campaign_parity_status": { "$ref": "#/$defs/parity_status" },
+        "campaign_provenance": { "type": "string", "minLength": 1 },
+        "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "seed_provenance": { "type": "string", "minLength": 1 },
+        "phase": { "$ref": "#/$defs/phase" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "chapter": { "type": "integer", "minimum": 0 },
+        "index": { "type": "integer", "minimum": 0 },
+        "completed_duels": { "type": "integer", "minimum": 0 },
+        "city_cursor": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "world_cursor": { "type": "integer", "minimum": 0, "maximum": 8 },
+        "valley": { "type": "integer", "minimum": 0, "maximum": 22 },
+        "arrival": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "shop_met": { "type": "boolean" },
+        "conversation": { "type": "integer", "minimum": 0, "maximum": 33 },
+        "exploration": { "type": "boolean" },
+        "shrines_open": { "type": "boolean" },
+        "rescue": { "type": "boolean" },
+        "rescued": { "type": "boolean" },
+        "offer": { "type": "boolean" },
+        "drops": { "type": "integer", "minimum": 1, "maximum": 15 },
+        "junction": { "type": "integer", "minimum": -1, "maximum": 3 },
+        "star_chips": { "type": "integer", "minimum": 0 },
+        "purchases": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/retail_card_id" } },
+        "unlocked_opponents": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+        "rematch_records": {
+          "type": "object",
+          "additionalProperties": { "type": "array", "minItems": 2, "maxItems": 2,
+            "items": { "type": "integer", "minimum": 0, "maximum": 999 } }
+        },
+        "rematch": { "$ref": "#/$defs/success/properties/duel" },
+        "maze_wins": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "completed_nodes": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+        "rewards": { "type": "array", "items": { "$ref": "#/$defs/retail_card_id" } },
+        "equipped_deck": { "type": "array", "minItems": 40, "maxItems": 40, "items": { "$ref": "#/$defs/retail_card_id" } },
+        "starting_deck": {
+          "type": "array",
+          "minItems": 40,
+          "maxItems": 40,
+          "items": { "$ref": "#/$defs/retail_card_id" }
+        },
+        "starting_deck_source_status": { "type": "string", "minLength": 1 },
+        "starting_deck_provenance": { "type": "string", "minLength": 1 },
+        "source_bin_sha256": { "$ref": "#/$defs/sha256" },
+        "payload_sha256": { "$ref": "#/$defs/sha256" },
+        "content_hash": { "$ref": "#/$defs/state_hash" },
+        "node": { "oneOf": [{ "$ref": "#/$defs/node" }, { "type": "null" }] },
+        "available_choices": { "type": "array", "items": { "$ref": "#/$defs/choice" } },
+        "transition": { "oneOf": [{ "$ref": "#/$defs/transition" }, { "type": "null" }] },
+        "events": { "type": "array", "items": { "$ref": "#/$defs/event" } },
+        "opponent_actions": { "type": "array", "items": { "$ref": "#/$defs/opponent_action" } },
+        "last_duel_result": { "oneOf": [{ "$ref": "#/$defs/duel_result" }, { "type": "null" }] },
+        "duel": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["schema", "ok", "state_hash", "state", "legal_actions", "replay", "save"],
+              "properties": {
+                "schema": { "const": "fmcore.retail-duel.v1" },
+                "ok": { "const": true }
+              }
+            },
+            { "type": "null" }
+          ]
+        },
+        "save": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "reloaded"],
+          "properties": {
+            "path": { "type": "string", "minLength": 1 },
+            "reloaded": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "ok", "errors"],
+      "properties": {
+        "schema": { "const": "fmcore.retail-campaign.v1" },
+        "ok": { "const": false },
+        "errors": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/error" } }
+      }
+    }
+  }
+}

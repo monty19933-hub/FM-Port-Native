@@ -1,0 +1,11 @@
+build/
+cache/
+*.bin
+*.cue
+*.iso
+*.mrg
+*.xa
+*.str
+*.dat
+*.raw2352
+*.png

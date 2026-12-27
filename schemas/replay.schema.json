@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fm-port.local/schemas/replay.schema.json",
+  "title": "ReplayLog logical projection",
+  "description": "Logical JSON projection of fmcore::ReplayLog. The implemented on-disk encoding is the deterministic versioned text wire format FMCORE_REPLAY 1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "content_hash", "pack_locks", "ruleset_id", "seed", "starting_decks", "actions", "checkpoints"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "content_hash": { "$ref": "#/$defs/state_hash" },
+    "pack_locks": { "type": "array", "items": { "$ref": "#/$defs/pack_lock" } },
+    "ruleset_id": { "type": "string", "minLength": 1 },
+    "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "terrain": { "type": "integer", "minimum": 0, "maximum": 6 },
+    "opponent_rolls": { "type": "integer", "anyOf": [{ "const": 0 }, { "minimum": 40, "maximum": 65536 }] },
+    "starting_decks": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "array", "items": { "type": "string" } }
+    },
+    "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+    "checkpoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["action_count", "state_hash"],
+        "properties": {
+          "action_count": { "type": "integer", "minimum": 0 },
+          "state_hash": { "$ref": "#/$defs/state_hash" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "state_hash": { "type": "string", "pattern": "^fnv1a64:[0-9a-f]{16}$" },
+    "pack_lock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "content_hash"],
+      "properties": {
+        "id": { "type": "string" },
+        "version": { "type": "string" },
+        "content_hash": { "$ref": "#/$defs/state_hash" }
+      }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "actor", "source_index", "target_index", "guardian"],
+      "properties": {
+        "type": { "enum": ["play", "attack", "end_turn", "fuse", "position", "chain", "field_chain", "stock_set", "stock_chain", "cpu_replace", "cpu_replace_chain", "cast", "set_magic", "activate", "stock_magic"] },
+        "face_down": { "type": "boolean" },
+        "actor": { "type": "integer", "minimum": 0, "maximum": 1 },
+        "source_index": { "type": "integer" },
+        "target_index": { "type": "integer" },
+        "guardian": { "enum": ["none", "sun", "moon", "venus", "mercury", "mars", "jupiter", "saturn", "uranus", "pluto", "neptune"] }
+      }
+    }
+  }
+}

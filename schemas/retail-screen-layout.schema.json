@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fm-port.invalid/schemas/retail-screen-layout.schema.json",
+  "title": "Forbidden Memories Exact Retail Screen Layout",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "profile",
+    "viewport",
+    "source_trace",
+    "double_buffer",
+    "draw_order",
+    "background",
+    "subtractive_gradient",
+    "sprites",
+    "animation_evidence",
+    "boundary"
+  ],
+  "properties": {
+    "schema": { "const": "fm.retail-screen-layout.v1" },
+    "id": { "const": "title-screen" },
+    "profile": { "const": "usa-slus-01411-title-screen-v1" },
+    "viewport": { "$ref": "#/$defs/quad" },
+    "source_trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gpu_dump_sha256", "screenshot_sha256", "first_vsync_dump_offset"],
+      "properties": {
+        "gpu_dump_sha256": { "$ref": "#/$defs/sha256" },
+        "screenshot_sha256": { "$ref": "#/$defs/sha256" },
+        "first_vsync_dump_offset": { "$ref": "#/$defs/hex" }
+      }
+    },
+    "double_buffer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["physical_framebuffers", "first_traced_draw_x_offset", "next_traced_draw_x_offset"],
+      "properties": {
+        "physical_framebuffers": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/quad" }
+        },
+        "first_traced_draw_x_offset": { "type": "integer" },
+        "next_traced_draw_x_offset": { "type": "integer" }
+      }
+    },
+    "draw_order": { "const": ["background", "subtractive-gradient", "sprites"] },
+    "background": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asset_id", "gp0", "tpage", "format", "page_words", "clut", "rgb", "packet_offsets", "rects"],
+      "properties": {
+        "asset_id": { "const": "title-background-page" },
+        "gp0": { "const": "0x2C" },
+        "tpage": { "const": "0x000F" },
+        "format": { "const": "P4" },
+        "page_words": { "$ref": "#/$defs/quad" },
+        "clut": { "$ref": "#/$defs/triple" },
+        "rgb": { "$ref": "#/$defs/rgb" },
+        "packet_offsets": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": { "$ref": "#/$defs/hex" }
+        },
+        "rects": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": { "$ref": "#/$defs/rect" }
+        }
+      }
+    },
+    "subtractive_gradient": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gp0", "packet_offset", "draw_mode", "abr", "blend", "dst", "top_rgb", "bottom_rgb"],
+      "properties": {
+        "gp0": { "const": "0x3A" },
+        "packet_offset": { "$ref": "#/$defs/hex" },
+        "draw_mode": { "const": "0x0240" },
+        "abr": { "const": 2 },
+        "blend": { "const": "subtractive" },
+        "dst": { "$ref": "#/$defs/quad" },
+        "top_rgb": { "$ref": "#/$defs/rgb" },
+        "bottom_rgb": { "$ref": "#/$defs/rgb" }
+      }
+    },
+    "sprites": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gp0", "draw_mode", "format", "page_words", "packet_range", "rects"],
+      "properties": {
+        "gp0": { "const": "0x64" },
+        "draw_mode": { "const": "0x029A" },
+        "format": { "const": "P8" },
+        "page_words": { "$ref": "#/$defs/quad" },
+        "packet_range": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/hex" }
+        },
+        "rects": {
+          "type": "array",
+          "minItems": 13,
+          "maxItems": 13,
+          "items": { "$ref": "#/$defs/spriteRect" }
+        }
+      }
+    },
+    "animation_evidence": { "$ref": "#/$defs/boundary" },
+    "boundary": { "$ref": "#/$defs/boundary" }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "hex": { "type": "string", "pattern": "^0x[0-9A-F]+$" },
+    "rgb": { "type": "string", "pattern": "^[0-9A-F]{6}$" },
+    "quad": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": { "type": "integer" }
+    },
+    "triple": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "integer" }
+    },
+    "rect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dst", "uv"],
+      "properties": {
+        "dst": { "$ref": "#/$defs/quad" },
+        "uv": { "$ref": "#/$defs/quad" }
+      }
+    },
+    "spriteRect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "asset_id", "dst", "uv", "clut", "rgb"],
+      "properties": {
+        "role": { "enum": ["logo", "copyright", "push_start"] },
+        "asset_id": {
+          "enum": ["title-logo-page", "title-copyright-page", "title-push-start-page"]
+        },
+        "dst": { "$ref": "#/$defs/quad" },
+        "uv": { "$ref": "#/$defs/quad" },
+        "clut": { "$ref": "#/$defs/triple" },
+        "rgb": { "$ref": "#/$defs/rgb" }
+      }
+    },
+    "boundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["not_claimed"],
+      "properties": {
+        "push_start_rgb_first_frame": { "$ref": "#/$defs/rgb" },
+        "push_start_rgb_next_frame": { "$ref": "#/$defs/rgb" },
+        "proves": { "type": "string", "minLength": 1 },
+        "proven": { "type": "string", "minLength": 1 },
+        "not_claimed": { "type": "string", "minLength": 1 }
+      },
+      "anyOf": [
+        { "required": ["proves"] },
+        { "required": ["proven"] }
+      ]
+    }
+  }
+}

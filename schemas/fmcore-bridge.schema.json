@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fm-port.local/schemas/fmcore-bridge.schema.json",
+  "title": "fmcore bridge response",
+  "oneOf": [
+    { "type": "object", "required": ["schema", "ok"], "properties": {
+      "schema": { "const": "fmcore.workshop.v1" }, "ok": { "const": true }
+    } },
+    { "$ref": "#/$defs/draftSuccess" },
+    { "$ref": "#/$defs/retailCatalogSuccess" },
+    { "$ref": "#/$defs/retailDuelSuccess" },
+    { "$ref": "#/$defs/singleFailure" },
+    { "$ref": "#/$defs/multiFailure" }
+  ],
+  "$defs": {
+    "hash": { "type": "string", "pattern": "^fnv1a64:[0-9a-f]{16}$" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 }
+      }
+    },
+    "card": {
+      "type": "object",
+      "required": ["id", "name", "attack", "defense"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^(retail:[0-9]{4}|mod:[a-z0-9._-]+:[a-z0-9._-]+)$" },
+        "retail_id": { "type": "integer", "minimum": 0, "maximum": 722 },
+        "name": { "type": "string" },
+        "kind": { "enum": ["monster", "spell", "trap", "ritual"] },
+        "retail_type": { "type": "string" },
+        "attack": { "type": "integer", "minimum": 0 },
+        "defense": { "type": "integer", "minimum": 0 },
+        "level": { "type": "integer", "minimum": 0 },
+        "attribute": { "type": "string" },
+        "guardian_primary": { "type": "string" },
+        "guardian_secondary": { "type": "string" },
+        "thumbnail": { "type": "string" },
+        "full_art": { "type": "string" }
+      }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "source", "target", "guardian", "card_id", "card_name", "label"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "type": { "enum": ["play", "attack", "end_turn", "fuse", "position"] },
+        "source": { "type": "integer" },
+        "target": { "type": "integer" },
+        "guardian": { "type": "string" },
+        "card_id": { "type": "string" },
+        "card_name": { "type": "string" },
+        "label": { "type": "string" }
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "actor", "other_player", "card_id", "value", "detail"],
+      "properties": {
+        "type": { "type": "string" },
+        "actor": { "type": "integer", "minimum": 0, "maximum": 1 },
+        "other_player": { "type": "integer", "minimum": 0, "maximum": 1 },
+        "card_id": { "type": "string" },
+        "value": { "type": "integer" },
+        "detail": { "type": "string" }
+      }
+    },
+    "draftSuccess": {
+      "type": "object",
+      "required": ["schema", "ok", "engine_version", "mode_id", "seed", "content_hash", "draft", "match", "save_round_trip"],
+      "properties": {
+        "schema": { "const": "fmcore.bridge.v1" },
+        "ok": { "const": true },
+        "engine_version": { "type": "string" },
+        "mode_id": { "type": "string" },
+        "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "content_hash": { "$ref": "#/$defs/hash" },
+        "draft": { "type": "object" },
+        "match": { "type": "object" },
+        "save_round_trip": { "const": true }
+      }
+    },
+    "retailCatalogSuccess": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "ok", "engine_version", "cache_contract", "profile", "source_bin_sha256", "payload_sha256", "content_hash", "default_player_template", "mechanics", "counts", "opponents", "cards"],
+      "properties": {
+        "schema": { "const": "fmcore.retail-catalog.v1" },
+        "ok": { "const": true },
+        "engine_version": { "type": "string" },
+        "cache_contract": { "enum": ["fm.native-content.v1", "legacy-split-v1"] },
+        "profile": { "type": "string" },
+        "source_bin_sha256": { "$ref": "#/$defs/sha256" },
+        "payload_sha256": { "$ref": "#/$defs/sha256" },
+        "content_hash": { "$ref": "#/$defs/hash" },
+        "default_player_template": { "type": "string" },
+        "mechanics": { "type": "object" },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cards", "opponents", "fusions"],
+          "properties": {
+            "cards": { "const": 722 },
+            "opponents": { "const": 39 },
+            "fusions": { "const": 25131 }
+          }
+        },
+        "opponents": { "type": "array", "minItems": 39, "maxItems": 39, "items": { "type": "object" } },
+        "cards": { "type": "array", "minItems": 722, "maxItems": 722, "items": { "$ref": "#/$defs/card" } }
+      }
+    },
+    "retailDuelSuccess": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "ok", "engine_version", "session_version", "session_file", "reloaded", "opponent_id", "opponent_name", "player_template_id", "player_template_name", "seed", "cache_contract", "profile", "source_bin_sha256", "payload_sha256", "content_hash", "state_hash", "state", "starting_decks", "legal_actions", "events", "opponent_actions", "result", "replay", "save"],
+      "properties": {
+        "schema": { "const": "fmcore.retail-duel.v1" },
+        "ok": { "const": true },
+        "engine_version": { "type": "string" },
+        "session_version": { "const": 1 },
+        "session_file": { "type": "string" },
+        "reloaded": { "type": "boolean" },
+        "opponent_id": { "type": "string" },
+        "opponent_name": { "type": "string" },
+        "player_template_id": { "type": "string" },
+        "player_template_name": { "type": "string" },
+        "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "cache_contract": { "enum": ["fm.native-content.v1", "legacy-split-v1"] },
+        "profile": { "type": "string" },
+        "source_bin_sha256": { "$ref": "#/$defs/sha256" },
+        "payload_sha256": { "$ref": "#/$defs/sha256" },
+        "content_hash": { "$ref": "#/$defs/hash" },
+        "state_hash": { "$ref": "#/$defs/hash" },
+        "state": {
+          "type": "object",
+          "required": ["turn", "active_player", "winner", "players"],
+          "properties": {
+            "terrain": { "type": "integer", "minimum": 0, "maximum": 6 },
+            "field_stats": {
+              "type": "object",
+              "additionalProperties": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0, "maximum": 9999 } }
+            },
+            "turn": { "type": "integer", "minimum": 1 },
+            "active_player": { "type": "integer", "minimum": 0, "maximum": 1 },
+            "winner": { "type": ["integer", "null"], "minimum": 0, "maximum": 1 },
+            "players": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "object" } }
+          }
+        },
+        "starting_decks": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "array", "minItems": 40, "maxItems": 40, "items": { "type": "string" } } },
+        "legal_actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+        "events": { "type": "array", "items": { "$ref": "#/$defs/event" } },
+        "opponent_actions": { "type": "array", "items": { "type": "object" } },
+        "result": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["winner", "rank", "reward_card_id", "reward_name", "turns", "actions"],
+              "properties": {
+                "winner": { "type": "integer", "minimum": 0, "maximum": 1 },
+                "rank": { "type": "string" },
+                "reward_card_id": { "type": "string" },
+                "reward_name": { "type": "string" },
+                "rewards": { "type": "array", "maxItems": 15, "items": { "type": "string" } },
+                "turns": { "type": "integer", "minimum": 1 },
+                "actions": { "type": "integer", "minimum": 1 }
+              }
+            }
+          ]
+        },
+        "replay": { "type": "object", "required": ["actions", "checkpoints", "verified"] },
+        "save": { "type": "object", "required": ["path", "reloaded"] }
+      }
+    },
+    "singleFailure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "ok", "error"],
+      "properties": {
+        "schema": { "const": "fmcore.bridge.v1" },
+        "ok": { "const": false },
+        "error": { "$ref": "#/$defs/error" }
+      }
+    },
+    "multiFailure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "ok", "errors"],
+      "properties": {
+        "schema": { "enum": ["fmcore.retail-catalog.v1", "fmcore.retail-duel.v1"] },
+        "ok": { "const": false },
+        "errors": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/error" } }
+      }
+    }
+  }
+}

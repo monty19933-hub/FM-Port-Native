@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fm-port.local/schemas/disc-manifest.schema.json",
+  "title": "DiscManifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "cache_version", "extraction_status", "source", "support", "filesystem"],
+  "properties": {
+    "schema": { "const": "fm.disc-manifest.v1" },
+    "cache_version": { "const": 1 },
+    "extraction_status": { "enum": ["not_imported", "complete"] },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bin_filename", "bin_sha256", "bin_size", "sector_count", "track_mode"],
+      "properties": {
+        "bin_filename": { "type": "string", "minLength": 1 },
+        "bin_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "bin_size": { "type": "integer", "minimum": 0 },
+        "sector_count": { "type": "integer", "minimum": 0 },
+        "track_mode": { "const": "MODE2/2352" }
+      }
+    },
+    "support": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["supported", "profile"],
+      "properties": {
+        "supported": { "type": "boolean" },
+        "profile": {
+          "oneOf": [
+            { "const": "usa-slus-01411-v1" },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "filesystem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "pvd_lba", "files"],
+      "properties": {
+        "format": { "const": "ISO9660" },
+        "pvd_lba": { "type": "integer", "minimum": 0 },
+        "files": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/discFile" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "discFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "lba", "iso_size", "sector_count", "form1_sectors", "form2_sectors", "logical_sha256", "logical_path", "raw_extent"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "lba": { "type": "integer", "minimum": 0 },
+        "iso_size": { "type": "integer", "minimum": 0 },
+        "sector_count": { "type": "integer", "minimum": 0 },
+        "form1_sectors": { "type": "integer", "minimum": 0 },
+        "form2_sectors": { "type": "integer", "minimum": 0 },
+        "logical_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "logical_path": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "null" }
+          ]
+        },
+        "raw_extent": {
+          "oneOf": [
+            { "$ref": "#/$defs/rawExtent" },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "rawExtent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lba", "sector_count", "bytes", "sha256", "path"],
+      "properties": {
+        "lba": { "type": "integer", "minimum": 0 },
+        "sector_count": { "type": "integer", "minimum": 0 },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "path": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "null" }
+          ]
+        }
+      }
+    }
+  }
+}

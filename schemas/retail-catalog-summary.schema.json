@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fm-port.local/schemas/retail-catalog-summary.schema.json",
+  "title": "RetailCatalogSummary",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "source_bin_sha256", "profile", "counts", "acceptance_probe"],
+  "properties": {
+    "schema": { "const": "fm.retail-catalog-summary.v1" },
+    "source_bin_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "profile": { "const": "usa-slus-01411-v1" },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cards", "duelists", "fusions", "equips", "thumbnails", "full_art"],
+      "properties": {
+        "cards": { "type": "integer", "minimum": 0 },
+        "duelists": { "type": "integer", "minimum": 0 },
+        "fusions": { "type": "integer", "minimum": 0 },
+        "equips": { "type": "integer", "minimum": 0 },
+        "thumbnails": { "type": "integer", "minimum": 0 },
+        "full_art": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "acceptance_probe": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "name", "attack", "defense", "level", "attribute", "password", "starchip_cost"],
+      "properties": {
+        "id": { "const": "retail:0001" },
+        "name": { "type": "string" },
+        "attack": { "type": "integer" },
+        "defense": { "type": "integer" },
+        "level": { "type": "integer" },
+        "attribute": { "type": "string" },
+        "password": { "type": "string" },
+        "starchip_cost": { "type": "integer" }
+      }
+    }
+  }
+}

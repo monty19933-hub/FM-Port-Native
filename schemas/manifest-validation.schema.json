@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fm-port.local/schemas/manifest-validation.schema.json",
+  "title": "fmcore Workshop manifest validation response",
+  "oneOf": [
+    { "$ref": "#/$defs/success" },
+    { "$ref": "#/$defs/failure" }
+  ],
+  "$defs": {
+    "success": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "ok", "id", "version", "outer_sha256", "gameplay_hash", "counts"],
+      "properties": {
+        "schema": { "const": "fmcore.manifest-validation.v1" },
+        "ok": { "const": true },
+        "id": { "type": "string", "pattern": "^(retail|mod):[a-z0-9][a-z0-9._-]*$" },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+        "outer_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "gameplay_hash": { "type": "string", "pattern": "^fnv1a64:[0-9a-f]{16}$" },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cards", "duelists", "fusions", "rulesets", "modes"],
+          "properties": {
+            "cards": { "type": "integer", "minimum": 0 },
+            "duelists": { "type": "integer", "minimum": 0 },
+            "fusions": { "type": "integer", "minimum": 0 },
+            "rulesets": { "type": "integer", "minimum": 0 },
+            "modes": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "ok", "errors"],
+      "properties": {
+        "schema": { "const": "fmcore.manifest-validation.v1" },
+        "ok": { "const": false },
+        "errors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "message"],
+            "properties": {
+              "code": { "type": "string", "minLength": 1 },
+              "message": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

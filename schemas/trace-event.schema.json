@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fm-port.local/schemas/trace-event.schema.json",
+  "title": "ReverseEngineeringTraceEvent",
+  "type": "object",
+  "required": ["sequence", "kind"],
+  "properties": {
+    "sequence": { "type": "integer", "minimum": 1 },
+    "kind": { "enum": ["cd_read", "ram_write", "exec", "gpu_packet", "spu_transfer", "save_write", "checkpoint"] },
+    "label": { "type": "string" },
+    "pc": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "pc_hex": { "type": "string", "pattern": "^0x[0-9a-f]{8}$" },
+    "address": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "width": { "type": "integer", "minimum": 0 },
+    "lba": { "type": "integer", "minimum": 0 },
+    "sector_count": { "type": "integer", "minimum": 0 },
+    "cause": { "type": "string" },
+    "hard": { "type": "boolean" },
+    "disc_sha256": { "const": "6e22494a45bf50fa2d239cd3819a57163a5f9b91e0365babc3e101509b5c3a7c" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "notes": { "type": "string" }
+  }
+}

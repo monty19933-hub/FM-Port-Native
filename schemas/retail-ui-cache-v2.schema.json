@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fm-port.invalid/schemas/retail-ui-cache-v2.schema.json",
+  "title": "Forbidden Memories Private Name Entry UI Extension",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "contract_version", "profile", "requires", "source", "source_trace", "decode", "path_base", "assets", "boundary"],
+  "properties": {
+    "schema": {"const": "fm.retail-ui-cache.v2"},
+    "contract_version": {"const": 2},
+    "profile": {"const": "usa-slus-01411-retail-ui-v2"},
+    "requires": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile", "manifest_sha256"],
+      "properties": {
+        "profile": {"const": "usa-slus-01411-retail-ui-v1"},
+        "manifest_sha256": {"const": "f0a179f361ea1c4e17e3927ea1cbfd972c31a3aa45865ca3aac17aad8d3e8efe"}
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["disc_id", "bin_sha256", "cache_file", "cache_file_sha256"],
+      "properties": {
+        "disc_id": {"const": "SLUS_014.11"},
+        "bin_sha256": {"const": "6e22494a45bf50fa2d239cd3819a57163a5f9b91e0365babc3e101509b5c3a7c"},
+        "cache_file": {"const": "files/DATA/WA_MRG.MRG"},
+        "cache_file_sha256": {"$ref": "retail-ui-cache.schema.json#/$defs/sha256"}
+      }
+    },
+    "source_trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gpu_dump_sha256", "evidence"],
+      "properties": {
+        "gpu_dump_sha256": {"$ref": "retail-ui-cache.schema.json#/$defs/sha256"},
+        "evidence": {"type": "string", "minLength": 1}
+      }
+    },
+    "decode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "png", "palette", "alpha_policy"],
+      "properties": {
+        "width": {"const": 256},
+        "height": {"const": 256},
+        "png": {"const": "8-bit RGBA"},
+        "palette": {"const": "little-endian PS1 RGB555/STP"},
+        "alpha_policy": {"const": "raw 0x0000 transparent; other entries opaque; draw-command blending uses retained STP palette values"}
+      }
+    },
+    "path_base": {"const": "manifest-directory"},
+    "assets": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "semantic", "source", "png"],
+        "properties": {
+          "id": {"enum": ["name-entry-background-left", "name-entry-background-right", "name-entry-cursor", "retail-font-orange"]},
+          "semantic": {"type": "string", "minLength": 1},
+          "source": {"$ref": "retail-ui-cache.schema.json#/$defs/asset/properties/source"},
+          "png": {"$ref": "retail-ui-cache.schema.json#/$defs/asset/properties/png"}
+        }
+      }
+    },
+    "boundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proven", "not_claimed"],
+      "properties": {
+        "proven": {"type": "string", "minLength": 1},
+        "not_claimed": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

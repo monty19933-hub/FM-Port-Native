@@ -1,0 +1,282 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fm-port.invalid/schemas/native-content.schema.json",
+  "title": "FM Port native retail content v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "contract_version",
+    "cache_version",
+    "profile",
+    "source",
+    "normalized_payload_sha256",
+    "counts",
+    "weight_semantics",
+    "cache_files",
+    "content",
+    "decode_status"
+  ],
+  "properties": {
+    "schema": {"const": "fm.native-content.v1"},
+    "contract_version": {"const": 1},
+    "cache_version": {"const": 1},
+    "profile": {"const": "usa-slus-01411-v1"},
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "disc_id",
+        "cue_filename",
+        "cue_sha256",
+        "bin_filename",
+        "bin_sha256",
+        "bin_size",
+        "sector_count",
+        "track_mode"
+      ],
+      "properties": {
+        "disc_id": {"const": "SLUS_014.11"},
+        "cue_filename": {"type": "string", "minLength": 1},
+        "cue_sha256": {"$ref": "#/$defs/sha256"},
+        "bin_filename": {"type": "string", "minLength": 1},
+        "bin_sha256": {
+          "const": "6e22494a45bf50fa2d239cd3819a57163a5f9b91e0365babc3e101509b5c3a7c"
+        },
+        "bin_size": {"const": 517872768},
+        "sector_count": {"const": 220184},
+        "track_mode": {"const": "MODE2/2352"}
+      }
+    },
+    "normalized_payload_sha256": {
+      "const": "189ac80f314998beebda402838476fa02806be6b88b7d50cf124bb7454380808"
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cards",
+        "duelists",
+        "fusion_rules",
+        "equipment_rules",
+        "deck_weights_per_duelist",
+        "drop_weights_per_pool",
+        "thumbnails",
+        "full_art"
+      ],
+      "properties": {
+        "cards": {"const": 722},
+        "duelists": {"const": 39},
+        "fusion_rules": {"const": 25131},
+        "equipment_rules": {"const": 34},
+        "deck_weights_per_duelist": {"const": 722},
+        "drop_weights_per_pool": {"const": 722},
+        "thumbnails": {"const": 722},
+        "full_art": {"const": 722}
+      }
+    },
+    "weight_semantics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["integer_type", "card_order", "pool_total"],
+      "properties": {
+        "integer_type": {"const": "uint16"},
+        "card_order": {"const": "retail:0001..retail:0722"},
+        "pool_total": {"const": 2048}
+      }
+    },
+    "cache_files": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "disc_manifest",
+        "assets_manifest",
+        "cards_catalog",
+        "duelists_catalog",
+        "fusions_catalog",
+        "equips_catalog"
+      ],
+      "properties": {
+        "disc_manifest": {"$ref": "#/$defs/cache_file"},
+        "assets_manifest": {"$ref": "#/$defs/cache_file"},
+        "cards_catalog": {"$ref": "#/$defs/cache_file"},
+        "duelists_catalog": {"$ref": "#/$defs/cache_file"},
+        "fusions_catalog": {"$ref": "#/$defs/cache_file"},
+        "equips_catalog": {"$ref": "#/$defs/cache_file"}
+      }
+    },
+    "content": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cards", "duelists", "fusion_rules", "equipment_rules"],
+      "properties": {
+        "cards": {
+          "type": "array",
+          "minItems": 722,
+          "maxItems": 722,
+          "items": {"$ref": "#/$defs/card"}
+        },
+        "duelists": {
+          "type": "array",
+          "minItems": 39,
+          "maxItems": 39,
+          "items": {"$ref": "#/$defs/duelist"}
+        },
+        "fusion_rules": {
+          "type": "array",
+          "minItems": 25131,
+          "maxItems": 25131,
+          "items": {"$ref": "#/$defs/fusion_rule"}
+        },
+        "equipment_rules": {
+          "type": "array",
+          "minItems": 34,
+          "maxItems": 34,
+          "items": {"$ref": "#/$defs/equipment_rule"}
+        }
+      }
+    },
+    "decode_status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["available", "unavailable"],
+      "properties": {
+        "available": {"type": "array", "items": {"type": "string"}},
+        "unavailable": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "retail_card_id": {"type": "string", "pattern": "^retail:[0-9]{4}$"},
+    "cache_path": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"
+    },
+    "cache_file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"$ref": "#/$defs/cache_path"},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "named_integer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": {"type": "integer", "minimum": 0},
+        "name": {"type": "string", "pattern": "^[a-z][a-z /-]*$"}
+      }
+    },
+    "card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "retail_id",
+        "name",
+        "description",
+        "attack",
+        "defense",
+        "guardian_star_1",
+        "guardian_star_2",
+        "type",
+        "level",
+        "attribute",
+        "starchip_cost",
+        "password",
+        "images"
+      ],
+      "properties": {
+        "id": {"$ref": "#/$defs/retail_card_id"},
+        "retail_id": {"type": "integer", "minimum": 1, "maximum": 722},
+        "name": {"type": "string", "minLength": 1},
+        "description": {"type": "string"},
+        "attack": {"type": "integer", "minimum": 0},
+        "defense": {"type": "integer", "minimum": 0},
+        "guardian_star_1": {"$ref": "#/$defs/named_integer"},
+        "guardian_star_2": {"$ref": "#/$defs/named_integer"},
+        "type": {"$ref": "#/$defs/named_integer"},
+        "level": {"type": "integer", "minimum": 0},
+        "attribute": {"$ref": "#/$defs/named_integer"},
+        "starchip_cost": {"type": "integer", "minimum": 0, "maximum": 999999},
+        "password": {
+          "oneOf": [
+            {"type": "null"},
+            {"type": "string", "pattern": "^[0-9]{8}$"}
+          ]
+        },
+        "images": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["thumbnail", "full"],
+          "properties": {
+            "thumbnail": {
+              "type": "string",
+              "pattern": "^images/thumbnails/[0-9]{4}\\.png$"
+            },
+            "full": {
+              "type": "string",
+              "pattern": "^images/full/[0-9]{4}\\.png$"
+            }
+          }
+        }
+      }
+    },
+    "weights": {
+      "type": "array",
+      "minItems": 722,
+      "maxItems": 722,
+      "items": {"type": "integer", "minimum": 0, "maximum": 2048}
+    },
+    "duelist": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "retail_id", "name", "deck_weights", "drop_pools"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^retail:duelist:[0-9]{2}$"},
+        "retail_id": {"type": "integer", "minimum": 1, "maximum": 39},
+        "name": {"type": "string", "minLength": 1},
+        "deck_weights": {"$ref": "#/$defs/weights"},
+        "drop_pools": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sa_pow", "bcd_pow", "sa_tec"],
+          "properties": {
+            "sa_pow": {"$ref": "#/$defs/weights"},
+            "bcd_pow": {"$ref": "#/$defs/weights"},
+            "sa_tec": {"$ref": "#/$defs/weights"}
+          }
+        }
+      }
+    },
+    "fusion_rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "material_1", "material_2", "result"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^retail:fusion:[0-9]{5}$"},
+        "material_1": {"$ref": "#/$defs/retail_card_id"},
+        "material_2": {"$ref": "#/$defs/retail_card_id"},
+        "result": {"$ref": "#/$defs/retail_card_id"}
+      }
+    },
+    "equipment_rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "equip_card", "compatible_monsters"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^retail:equip:[0-9]{4}$"},
+        "equip_card": {"$ref": "#/$defs/retail_card_id"},
+        "compatible_monsters": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/retail_card_id"}
+        }
+      }
+    }
+  }
+}

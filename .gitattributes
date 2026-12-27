@@ -1,0 +1,9 @@
+# Measured animation tables, too large for plain Git.
+*.fmfx filter=lfs diff=lfs merge=lfs -text
+# Tables written by tools. They only make diffs and language counts harder to read.
+app/controls/*_keys*.gd linguist-generated=true
+app/controls/finish_bank*.gd linguist-generated=true
+app/controls/arena_motion.gd linguist-generated=true
+app/controls/summon_tracks.gd linguist-generated=true
+app/controls/dragon_shots.gd linguist-generated=true
+*.sh text eol=lf

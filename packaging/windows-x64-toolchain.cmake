@@ -1,0 +1,16 @@
+set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_PROCESSOR x86_64)
+
+find_program(FM_MINGW_CXX x86_64-w64-mingw32-g++ REQUIRED)
+find_program(FM_MINGW_RC x86_64-w64-mingw32-windres REQUIRED)
+set(CMAKE_CXX_COMPILER "${FM_MINGW_CXX}")
+set(CMAKE_RC_COMPILER "${FM_MINGW_RC}")
+
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+
+# Keep the native helpers self-contained; only Windows system DLLs may remain.
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-static -static-libgcc -static-libstdc++")
+set(CMAKE_CXX_FLAGS_INIT "-D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00")

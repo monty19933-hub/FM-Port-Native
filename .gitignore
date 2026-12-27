@@ -1,0 +1,31 @@
+# Build products
+/build/
+/build-*/
+/components/*/build/
+/dist/
+/.cache/
+/.godot/
+app/.godot/
+
+# User-supplied or extracted copyrighted material must never be committed.
+/imports/
+/extracted/
+/user-data/
+hd-pack*/
+*.pth
+*.bin
+*.cue
+*.iso
+*.chd
+*.mcd
+*.mcr
+*.srm
+*.state*
+*.raw2352
+
+# Local IDE and OS files
+__pycache__/
+*.pyc
+.DS_Store
+*.user
+*.sln.DotSettings.user

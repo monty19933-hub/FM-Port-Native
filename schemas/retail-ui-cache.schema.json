@@ -1,0 +1,219 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fm-port.invalid/schemas/retail-ui-cache.schema.json",
+  "title": "Forbidden Memories Private Retail UI Cache",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "contract_version",
+    "profile",
+    "source",
+    "decode",
+    "path_base",
+    "assets",
+    "screens",
+    "boundary"
+  ],
+  "properties": {
+    "schema": { "const": "fm.retail-ui-cache.v1" },
+    "contract_version": { "const": 1 },
+    "profile": { "const": "usa-slus-01411-retail-ui-v1" },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["disc_id", "bin_sha256", "cache_files"],
+      "properties": {
+        "disc_id": { "const": "SLUS_014.11" },
+        "bin_sha256": { "$ref": "#/$defs/sha256" },
+        "cache_files": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "sha256"],
+            "properties": {
+              "path": {
+                "enum": ["files/DATA/WA_MRG.MRG", "files/DATA/SU.MRG"]
+              },
+              "sha256": { "$ref": "#/$defs/sha256" }
+            }
+          }
+        }
+      }
+    },
+    "decode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["formats", "width", "height", "png", "palette", "alpha_policy"],
+      "properties": {
+        "formats": {
+          "const": ["PS1 P4 indexed", "PS1 P8 indexed"]
+        },
+        "width": { "const": 256 },
+        "height": { "const": 256 },
+        "png": { "const": "8-bit RGBA" },
+        "palette": { "const": "little-endian PS1 RGB555/STP" },
+        "alpha_policy": {
+          "const": "raw 0x0000 transparent; all other entries opaque; STP retained as raw values and not blended"
+        }
+      }
+    },
+    "path_base": { "const": "manifest-directory" },
+    "assets": {
+      "type": "array",
+      "minItems": 9,
+      "maxItems": 9,
+      "items": { "$ref": "#/$defs/asset" }
+    },
+    "screens": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "path", "sha256", "width", "height", "schema"],
+        "properties": {
+          "id": { "const": "title-screen" },
+          "path": { "const": "layouts/title-screen.json" },
+          "sha256": { "$ref": "#/$defs/sha256" },
+          "width": { "const": 320 },
+          "height": { "const": 240 },
+          "schema": { "const": "fm.retail-screen-layout.v1" }
+        }
+      }
+    },
+    "boundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proven", "not_claimed"],
+      "properties": {
+        "proven": { "type": "string", "minLength": 1 },
+        "not_claimed": { "type": "string", "minLength": 1 }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "hexOffset": {
+      "type": "string",
+      "pattern": "^0x[0-9A-F]{8}$"
+    },
+    "rgb555": {
+      "type": "string",
+      "pattern": "^0x[0-9A-F]{4}$"
+    },
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "semantic", "source", "png"],
+      "properties": {
+        "id": {
+          "enum": [
+            "story-panel-page-palette-0",
+            "story-panel-page-palette-1",
+            "retail-font-page",
+            "general-ui-icon-page",
+            "title-background-page",
+            "title-logo-page",
+            "title-copyright-page",
+            "title-push-start-page",
+            "main-menu-label-page"
+          ]
+        },
+        "semantic": { "type": "string", "minLength": 1 },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cache_file",
+            "cache_file_sha256",
+            "format",
+            "source_layout",
+            "page_offset",
+            "page_length",
+            "page_sha256",
+            "decoded_index_sha256",
+            "palette_offset",
+            "palette_length",
+            "palette_entries",
+            "palette_sha256",
+            "palette_rgb555le"
+          ],
+          "properties": {
+            "cache_file": {
+              "enum": ["files/DATA/WA_MRG.MRG", "files/DATA/SU.MRG"]
+            },
+            "cache_file_sha256": { "$ref": "#/$defs/sha256" },
+            "format": { "enum": ["PS1 P4 indexed", "PS1 P8 indexed"] },
+            "source_layout": {
+              "enum": [
+                "row-major 256x256; two pixels per byte; low nibble then high nibble",
+                "two sequential 128x256 columns; reassembled row-by-row into row-major 256x256"
+              ]
+            },
+            "page_offset": { "$ref": "#/$defs/hexOffset" },
+            "page_length": { "enum": [32768, 65536] },
+            "page_sha256": { "$ref": "#/$defs/sha256" },
+            "decoded_index_sha256": { "$ref": "#/$defs/sha256" },
+            "palette_offset": { "$ref": "#/$defs/hexOffset" },
+            "palette_length": { "enum": [32, 512] },
+            "palette_entries": { "enum": [16, 256] },
+            "palette_sha256": { "$ref": "#/$defs/sha256" },
+            "palette_rgb555le": {
+              "type": "array",
+              "minItems": 16,
+              "maxItems": 256,
+              "items": { "$ref": "#/$defs/rgb555" }
+            }
+          },
+          "allOf": [
+            {
+              "if": { "properties": { "format": { "const": "PS1 P4 indexed" } } },
+              "then": {
+                "properties": {
+                  "page_length": { "const": 32768 },
+                  "palette_length": { "const": 32 },
+                  "palette_entries": { "const": 16 },
+                  "palette_rgb555le": { "minItems": 16, "maxItems": 16 }
+                }
+              }
+            },
+            {
+              "if": { "properties": { "format": { "const": "PS1 P8 indexed" } } },
+              "then": {
+                "properties": {
+                  "page_length": { "const": 65536 },
+                  "palette_length": { "const": 512 },
+                  "palette_entries": { "const": 256 },
+                  "palette_rgb555le": { "minItems": 256, "maxItems": 256 }
+                }
+              }
+            }
+          ]
+        },
+        "png": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "sha256", "width", "height"],
+          "properties": {
+            "path": {
+              "type": "string",
+              "pattern": "^pages/[a-z0-9-]+\\.png$"
+            },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "width": { "const": 256 },
+            "height": { "const": 256 }
+          }
+        }
+      }
+    }
+  }
+}
