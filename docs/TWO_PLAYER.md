@@ -66,7 +66,8 @@ with the sounds and the order of the steps.
   except for the differences below. `table_camera_smoke` checks 2,048 camera
   positions of the results page against the measured corners.
 - Combinations: the light of each kind of burst comes from recorded shapes
-  (`research/merge_effects.py`).
+  (`research/merge_effects.py`), its rays and sparks from random numbers like
+  the original's (since 0.12.62).
 - Spells and traps: recorded shapes for each effect
   (`research/spell_effects.py`). Both tools keep corners and colors, never
   picture data.
@@ -100,8 +101,6 @@ with. Applications before this version cannot continue a new one.
 - The pause before a spell card opens depends on the disc drive. The port
   uses one recorded value. Waiting for the memory card and for loading is
   shorter.
-- The path of the camera to the rear space at the far edge of the
-  opponent's side is extrapolated from the others.
 
 ## Drawing
 
@@ -118,4 +117,7 @@ view, and at most 16.5 ms everywhere else, in Original and Remastered.
 | `two_player_smoke` | Slots, menus, rules page, a trade, leaving a duel |
 | `versus_smoke` | Whole duels with the buttons of both players. Each random legal move must be asked for exactly once, and the table must match the engine. `--aim=rituals` and `--aim=traps` use decks made for them |
 | `table_camera_smoke` | The integer camera |
+| `turning_cards_smoke` | Corners of cards that turn over, for both players |
+| `merge_light_smoke` | Rays, sparks and throw of a combination |
+| `carried_cards_smoke` | Paths of set cards and flights, and who turns when |
 | `hd_parity --group=versus` | 96 pictures of both modes, among them the end of a duel: Remastered list against the original pixels |

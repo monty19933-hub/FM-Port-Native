@@ -454,6 +454,11 @@ func _turn_sounds() -> Array:
 	return super() if mover!=COMPUTER else []
 
 
+# Only what the computer combines has to be shown to somebody first.
+func _turns_in_flight() -> bool:
+	return mover!=COMPUTER
+
+
 func _names_star() -> bool:
 	return mover!=COMPUTER and super()
 
@@ -462,7 +467,7 @@ func _prepare_chain(field: int) -> bool:
 	if not super(field):
 		return false
 	if mover==COMPUTER:
-		merge_duration = FMMergeShow.plan(merge_steps,FMMergeShow.Tail.RISE if _kind(result)<20 else FMMergeShow.Tail.NONE)
+		merge_duration = FMMergeShow.plan(merge_steps,FMMergeShow.Tail.RISE if _kind(result)<20 else FMMergeShow.Tail.NONE,_moment())
 		merge_steps[-1].slot = cursor.x
 	return true
 

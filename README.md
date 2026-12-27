@@ -33,11 +33,11 @@ not included and cannot be downloaded here.
 The Windows version is built on a Mac and has been checked file by file, but
 nobody has played it on Windows yet. Reports are welcome.
 
-## Current milestone: 0.12.61 — When the original answers
+## Current milestone: 0.12.62 — Every card on its own path
 
-Every button on the duel table, in the menus, Trade and the password page now
-answers after the same delay as in the original, and scenes follow each other
-at its pace. [What changed](docs/VERIFY_V01261.md).
+Set cards, equip cards, combinations and cards that turn over now move on the
+duel table as they do in the original, and the light of a combination differs
+each time. [What changed](docs/VERIFY_V01262.md).
 See [new controls, branches and remaining gaps](docs/NATIVE_V012.md).
 The whole game can be played with a [controller](docs/CONTROLLER.md).
 F2 opens Studio once the campaign has been beaten. F4 switches between the
@@ -49,7 +49,8 @@ at a story checkpoint. F6 opens the regular profile menu from the story;
 choose Campaign to resume. Studio campaigns use separate version-locked saves.
 
 See [3D controls and comparison evidence](docs/NATIVE_V011.md)
-and the comparison notes for [0.12.61](docs/VERIFY_V01261.md),
+and the comparison notes for [0.12.62](docs/VERIFY_V01262.md),
+[0.12.61](docs/VERIFY_V01261.md),
 [0.12.60](docs/VERIFY_V01260.md),
 [0.12.59](docs/VERIFY_V01259.md),
 [0.12.58](docs/VERIFY_V01258.md),

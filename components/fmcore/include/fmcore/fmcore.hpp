@@ -351,7 +351,7 @@ struct Event {
     std::string detail;
     // Successful recipes, including intermediate results later discarded.
     int fusions = 0;
-    bool set_replacement = false;
+    bool set_replacement = false; // As the computer asks for it. Face down only before rules 3.
     int equips = 0;
     // Attack presentation only. The renderer never writes this stream.
     std::uint32_t battle_seed = 0;
@@ -415,7 +415,9 @@ inline constexpr unsigned kMaxOpponentRolls = 65536;
 //    From its hand it may cast a winning damage card, a terrain that suits
 //    it or the feather duster, but no other answer in its first turns.
 //    The glow of a stronger guardian star draws random numbers, too.
-inline constexpr unsigned kDuelRules = 2;
+// 3: a monster that the computer puts over its own on a full field lies
+//    face up. It is asked for as a set card, but turned on the way.
+inline constexpr unsigned kDuelRules = 3;
 
 struct MatchConfig {
     std::uint32_t schema_version = kSchemaVersion;

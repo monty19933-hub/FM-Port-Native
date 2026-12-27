@@ -17,7 +17,8 @@ enum Kind { FUSION, EQUIPMENT, SWORD, MISMATCH }
 enum Tail { NONE, STAR, RISE }
 const TAILS := [0,17,20]
 const FUSION := 154
-const MISMATCH := 47
+## A pair that does not match ends when the thrown card is gone.
+const MISMATCH := 10
 const COUNT := 31
 ## The light of an equip card, all others are pink. Two of them show a sword.
 const LIGHTS := {301:[192,192,255],302:[255,192,255],657:[255,255,208]}
@@ -46,10 +47,15 @@ const ORBIT := [[65,81],[65,80],[65,78],[65,75],[66,72],[67,69],[68,66],[70,62],
 	[93,47],[100,47],[106,47],[113,49],[120,53],[126,58],[131,65],[133,74],[135,82],[132,90],[127,98],[120,105],[112,109],
 	[102,109],[94,107],[86,102],[81,94],[79,85],[81,77],[86,70],[93,66],[101,65],[107,68],[112,73],[113,79],[111,84],
 	[108,87],[104,87]]
-## A card that does not match is thrown out of the screen.
-const THROW := [[60,80],[57,78],[53,77],[49,76],[46,75],[42,75],[39,75],[35,76],[32,76],[28,78],[25,79],[22,81],[18,84],[15,86],[12,90],
-	[8,93],[5,97],[2,101],[-1,106],[-4,111],[-7,116],[-10,122],[-13,128],[-16,135],[-19,141],[-22,149],[-25,156],[-28,164],[-31,172],[-34,180],
-	[-37,188],[-39,196],[-42,204],[-45,212],[-47,220],[-50,228]]
+## A card that does not match is thrown out of the screen, in 256ths of a
+## point: how fast at least, what it loses on the way and how it falls.
+## Chance decides how hard the throw is.
+const THROW := 768
+const DRAG := 8
+const LIFT := -640
+const FALL := 96
+const FASTEST := 2048
+const OUTSIDE := Vector2i(-52,240)
 const HIGHER := -6
 ## The panel at the top left.
 const FIELD := Rect2i(12,24,55,24)
@@ -59,23 +65,39 @@ const FILE := "res://controls/merge_keys.fmfx"
 const HEADER := 8
 enum Light { FLASH, RAY, STAR, RING, SPOKE, FILL, BLADE }
 const OWN := 255
+## Rays and sparks fly in directions of chance around the middle of a card.
+## Each kind of light: middle, rays, their turn, first length, growth and
+## full length (4096ths of the last number), half the width of tip and foot,
+## length; sparks, speed, turn, fields.
+const CHANCE := [[64,12,32,4096,128,32768,1,2,48,64,16,32,32],[26,16,128,0,4096,28672,1,3,24,0,0,0,0],[26,16,128,0,4096,28672,1,3,24,24,12,0,17]]
+const MIDDLE := 112
+const DISTANCE := 300
+## Half of a turn that the sparks of a fusion are ahead by, in fields.
+const AHEAD := 40
+const SPARK := 4
 
 static var _keys := PackedByteArray()
 static var _guard := Mutex.new()
 
 
 ## Lays the steps out on the clock and returns the length of the scene.
-static func plan(steps: Array[Dictionary], tail: Tail) -> int:
+## `moment` stands for the state of the duel. The same scene at the same
+## moment looks the same in every picture.
+static func plan(steps: Array[Dictionary], tail: Tail, moment := 0) -> int:
 	var t := START
 	var x := PLACE.x
+	var chance := IMPACT.Cursor.new()
+	chance.seed = moment&0xffffffff
 	for step in steps:
+		chance.seed = (chance.roll()<<16)^chance.seed^(int(step.first.get("retail_id",0))*1024+int(step.next.get("retail_id",0)))
 		step.begin = t
 		step.x = x
 		step.tail = Tail.NONE
 		step.cues = [[t-2,"approach"]]
 		if not step.success:
 			step.kind = Kind.MISMATCH
-			step.length = MISMATCH
+			step.throw = _thrown(chance.roll()&255)
+			step.length = MISMATCH+step.throw.size()
 			step.cues.append([t+7,"reject"])
 		elif step.get("equip",false):
 			step.kind = Kind.SWORD if _light_of(step) in [SWORD,SWORD+1] else Kind.EQUIPMENT
@@ -83,9 +105,11 @@ static func plan(steps: Array[Dictionary], tail: Tail) -> int:
 			var gain := maxi(absi(int(step.result.attack)-int(bearer.attack)),absi(int(step.result.defense)-int(bearer.defense)))
 			step.length = 113+ceili(gain/float(COUNT))+_late(step)
 			step.cues.append([t+26,"empower"])
+			step.light = _directions(chance,2 if step.kind==Kind.SWORD else 1)
 			x = PLACE.x
 		else:
 			step.kind = Kind.FUSION
+			step.light = _directions(chance,0)
 			step.length = FUSION
 			step.cues.append([t+26,"whirl"])
 			step.cues.append([t+68,"fuse"])
@@ -95,6 +119,38 @@ static func plan(steps: Array[Dictionary], tail: Tail) -> int:
 	if not steps.is_empty():
 		steps[-1].tail = tail
 	return t+int(TAILS[tail])
+
+
+# Where the card is in each field, from the one after the throw on.
+static func _thrown(more: int) -> Array[Vector2i]:
+	var way: Array[Vector2i] = []
+	var at := Vector2i(PLACE.x*256+128,PLACE.y*256+128)
+	var speed := Vector2i(THROW+more,LIFT)
+	while true:
+		speed = Vector2i(speed.x-DRAG,mini(FASTEST,speed.y+FALL))
+		at += Vector2i(-speed.x,speed.y)
+		var place := Vector2i(at.x>>8,at.y>>8)
+		if place.x<OUTSIDE.x or place.y>=OUTSIDE.y:
+			break
+		way.append(place)
+	return way
+
+
+# In the order in which the original asks for its random numbers.
+static func _directions(chance: IMPACT.Cursor, track: int) -> Dictionary:
+	var kind: Array = CHANCE[track]
+	var rays: Array[Vector3i] = []
+	var sparks: Array[Vector3i] = []
+	var pictures := PackedByteArray()
+	for i in int(kind[1]):
+		rays.append(Vector3i(chance.delta(),chance.delta(),chance.delta()))
+	for i in int(kind[9]):
+		var way := Vector3i(chance.delta(),chance.delta(),chance.delta())*int(kind[10])
+		sparks.append(way/4096)
+	for i in int(kind[12])*sparks.size():
+		var u := chance.roll()&1
+		pictures.append(u+2*(chance.roll()&1))
+	return {"rays":rays,"sparks":sparks,"pictures":pictures}
 
 
 static func _bearer(step: Dictionary) -> Dictionary:
@@ -114,13 +170,14 @@ static func _late(step: Dictionary) -> int:
 
 
 ## i: 1 to 14, one field each, along half a turn of the cosine.
-static func glide(from: Vector2i, to: Vector2i, i: int, arrives := true) -> Vector2i:
+static func glide(from: Vector2i, to: Vector2i, i: int) -> Vector2i:
 	if i<=0:
 		return from
-	if i>14 and arrives:
+	if i>14:
 		return to
-	var turn := cos(PI*mini(i,15)/16.0)
-	return Vector2i((from.x+to.x)/2-int((to.x-from.x)/2*turn),(from.y+to.y)/2-int((to.y-from.y)/2*turn))
+	var wave := roundi(4096*cos(PI*i/16.0))
+	var middle := (from+to)/2
+	return middle+(from-middle)*wave/4096
 
 
 ## i: 1 to 16. A card leaves the hand view for its space on the table.
@@ -141,12 +198,13 @@ static func render(r: FMBattleRaster, players: Array, order: Array[int], steps: 
 			var card: Dictionary = steps[0].first if i==0 else steps[i-1].next
 			var j := tick-FLIGHT
 			var at := glide(r._material(order[i],marks),to,j)
-			if i>0 or not steps[0].get("covered",false) or j>2*TURN:
+			var covered: bool = steps[0].get("covered",false) if i==0 else i==1 and steps[0].get("next_covered",false)
+			if not covered or j>2*TURN:
 				r._small(card,at.x,at.y)
 			elif j<0:
 				r._small(card,at.x,at.y,128,true)
 			elif j<TURN:
-				# A monster that lay face down turns over on its way.
+				# A card that lay face down turns over on its way.
 				r._angled(r._moved(r.NARROW[j],at.x,at.y),card,128,true)
 			elif j>TURN:
 				_turn(r,card,at,j-1)
@@ -213,9 +271,9 @@ static func _join(r: FMBattleRaster, step: Dictionary, t: int) -> void:
 			var keeps: bool = step.get("retain",false)
 			if keeps:
 				r._small(step.first,x,PLACE.y)
-			if t-9<THROW.size():
-				var p: Array = THROW[t-9]
-				r._angled(r._moved(SQUARE,p[0]+x-PLACE.x,p[1]),step.next if keeps else step.first,128,false)
+			if t-9<step.throw.size():
+				var p: Vector2i = step.throw[t-9]
+				r._angled(r._moved(SQUARE,p.x+x-PLACE.x,p.y),step.next if keeps else step.first,128,false)
 			if not keeps:
 				r._small(step.next,x,PLACE.y)
 		Kind.FUSION:
@@ -230,7 +288,7 @@ static func _join(r: FMBattleRaster, step: Dictionary, t: int) -> void:
 				r._small(step.next,204-int(p[0])+x-PLACE.x,164-int(p[1]))
 			elif t>=128:
 				_settle(r,step.result,Vector2i(x+38,PLACE.y),t-128)
-			_light(r,0,t,BLUE,x-PLACE.x)
+			_light(r,step.light,0,t,BLUE,x-PLACE.x)
 		_:
 			var late := _late(step)
 			var bearer := _bearer(step)
@@ -243,7 +301,7 @@ static func _join(r: FMBattleRaster, step: Dictionary, t: int) -> void:
 			else:
 				_settle(r,step.result,Vector2i(x,PLACE.y),t-step.length+26)
 			var id := _light_of(step)
-			_light(r,2 if late else 1,t,LIGHTS.get(id,PINK),x-PLACE.x,id==SWORD+1)
+			_light(r,step.light,2 if late else 1,t,LIGHTS.get(id,PINK),x-PLACE.x,id==SWORD+1)
 
 
 # j: 0 to 6 closes a small card, 7 to 13 opens one. Then it stays.
@@ -299,7 +357,11 @@ static func _settle(r: FMBattleRaster, card: Dictionary, at: Vector2i, k: int) -
 	if k<=TURN:
 		_turn(r,card,at,k+TURN)
 		return
-	r._small(card,glide(at,PLACE,k-10,false).x,PLACE.y)
+	var x := at.x
+	if k>10:
+		# The way back rounds half of the distance, not the middle.
+		x = (at.x+PLACE.x)/2-int((PLACE.x-at.x)/2*cos(PI*mini(k-10,15)/16.0))
+	r._small(card,x,PLACE.y)
 
 
 static func _counting(from: Dictionary, to: Dictionary, k: int) -> Dictionary:
@@ -322,7 +384,7 @@ static func _load() -> bool:
 
 # One field of a recorded track. The shapes are the same for every card.
 # Their color is the card's own, dimmed by what the field says.
-static func _light(r: FMBattleRaster, track: int, t: int, base: Array, dx: int, second := false) -> void:
+static func _light(r: FMBattleRaster, light: Dictionary, track: int, t: int, base: Array, dx: int, second := false) -> void:
 	if not _load():
 		return
 	var key := _keys.decode_u16(2*track)+t
@@ -346,6 +408,14 @@ static func _light(r: FMBattleRaster, track: int, t: int, base: Array, dx: int, 
 		var lit := _keys[pos+3]
 		pos += 4
 		var tint := own*65793 if shift==OWN else (int(full[0])>>shift)|((int(full[1])>>shift)<<8)|((int(full[2])>>shift)<<16)
+		if kind==Light.RAY or kind==Light.STAR:
+			var middle: int = CHANCE[track][0]+PLACE.x+dx
+			r.additive = true
+			if kind==Light.RAY:
+				_rays(r,light.rays,CHANCE[track],own,middle,tint,int(full[0])>>(shift+1)|((int(full[1])>>(shift+1))<<8)|((int(full[2])>>(shift+1))<<16))
+			else:
+				_sparks(r,light,CHANCE[track],own,middle,tint)
+			continue
 		if kind==Light.FILL:
 			pos += 24
 			_whiten(r,own)
@@ -369,6 +439,49 @@ static func _light(r: FMBattleRaster, track: int, t: int, base: Array, dx: int, 
 	r.colored = false
 	r.surface_base = -1
 	r.surface = PackedByteArray()
+
+
+# Every ray is drawn twice, the second time twice as large and half as bright.
+static func _rays(r: FMBattleRaster, rays: Array, kind: Array, age: int, middle: int, bright: int, dim: int) -> void:
+	var size := mini(int(kind[3])+int(kind[4])*(age+1),int(kind[5]))
+	for angles: Vector3i in rays:
+		var axes: Array = IMPACT.Cursor.turned(angles+Vector3i.ONE*int(kind[2])*age)
+		var along: Vector3i = axes[1]*size
+		along = Vector3i(along.x>>12,along.y>>12,along.z>>12)
+		for large in [2,1]:
+			var tint := dim if large==2 else bright
+			var quad := [0xb98200]
+			for corner in [[-kind[6],-kind[8],128,0,0],[kind[6],-kind[8],159,0,0],[-kind[7],0,128,63,tint],[kind[7],0,159,63,tint]]:
+				_corner(quad,axes[0]*int(corner[0])*large+along*int(corner[1])*large,DISTANCE,middle,corner[2],corner[3],corner[4])
+			if quad.size()==21:
+				IMPACT._quad(r,quad)
+
+
+static func _sparks(r: FMBattleRaster, light: Dictionary, kind: Array, age: int, middle: int, tint: int) -> void:
+	var axes: Array = IMPACT.Cursor.turned(Vector3i(0,0,int(kind[11])*(AHEAD+age)))
+	var count: int = light.sparks.size()
+	for i in count:
+		var at: Vector3i = light.sparks[i]*age
+		var picture: int = light.pictures[age*count+i]
+		var u := 160+32*(picture&1)
+		var v := 32*(picture>>1)
+		var quad := [0xb98220]
+		for corner in [[-SPARK,-SPARK,0,0],[SPARK,-SPARK,31,0],[-SPARK,SPARK,0,31],[SPARK,SPARK,31,31]]:
+			_corner(quad,axes[0]*(at.x+int(corner[0]))+axes[1]*(at.y+int(corner[1])),DISTANCE+at.z,middle,u+int(corner[2]),v+int(corner[3]),tint)
+		if quad.size()==21:
+			IMPACT._quad(r,quad)
+
+
+# One corner on the screen, unless it is too close or too far out.
+static func _corner(quad: Array, at: Vector3i, away: int, middle: int, u: int, v: int, tint: int) -> void:
+	var z := away+(at.z>>12)
+	if 2*z<=DISTANCE:
+		return
+	var factor := FMMonsterArena._perspective(z)
+	var x := middle+(((at.x>>12)*factor)>>16)
+	var y := MIDDLE+(((at.y>>12)*factor)>>16)
+	if x>=-1024 and x<1024 and y>=-1024 and y<1024:
+		quad.append_array([x,y,u,v,tint])
 
 
 static func _whiten(r: FMBattleRaster, level: int) -> void:

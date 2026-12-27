@@ -1036,6 +1036,7 @@ int main(int argc, char** argv) {
                 MatchConfig config;
                 config.ruleset_id="retail:native-free-duel-rules";
                 config.starting_decks[0].assign(40,"retail:0558");
+                if (pos==4) config.rules=2; // Older duels keep the card face down.
                 auto& deck=config.starting_decks[1];
                 deck.assign(40,fusion ? id : "retail:0475");
                 std::vector<int> order;
@@ -1077,7 +1078,8 @@ int main(int argc, char** argv) {
                     REQUIRE(result.accepted && result.events.front().fusions==int(fusion));
                     const auto& ai=s.match->state().players[1];
                     REQUIRE(ai.hand.size()==4 && ai.draw_index==10 && ai.field.size()==5);
-                    REQUIRE(ai.field[weak].face_down!=fusion);
+                    REQUIRE(result.events.front().set_replacement!=fusion);
+                    REQUIRE(ai.field[weak].face_down==(!fusion && config.rules<3));
                     if (fusion) REQUIRE(ai.field[weak].card_id=="retail:0030");
                     if (cpu==1 || cpu==38) {
                         auto decoded=deserialize_replay(serialize_replay(replay));
@@ -1086,7 +1088,7 @@ int main(int argc, char** argv) {
                     if (fusion) continue;
                     if (move.source_index>5) ++exchanges;
                     put(move.target_index+1);
-                    put(ai.field[weak].face_down);
+                    put(result.events.front().set_replacement);
                     put(move.source_index>5 ? 11 : 10+move.source_index);
                     for (int i=0;i<4;++i) put(0);
                     for (int i=5;i<25;++i) put(cache.card(ai.deck[i])->retail_id);
@@ -1146,7 +1148,7 @@ int main(int argc, char** argv) {
             REQUIRE(result.accepted && result.events.front().fusions==(spoiled ? 1 : 2));
             REQUIRE(result.events.front().set_replacement==spoiled);
             const auto& ai=s.match->state().players[1];
-            REQUIRE(ai.field.size()==5 && ai.field[1].face_down==spoiled);
+            REQUIRE(ai.field.size()==5 && !ai.field[1].face_down);
             REQUIRE(ai.field[1].card_id==(spoiled ? "retail:0272" : "retail:0613"));
             REQUIRE(ai.hand.size()==(spoiled ? 2 : 3) && ai.draw_index==10);
             auto expected=match.state().players[1].deck;

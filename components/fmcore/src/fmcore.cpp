@@ -1166,7 +1166,7 @@ ActionResult Match::apply_stock_chain(const Action& action) {
     const bool set_replacement=plan.set;
     for (int i=4;i>=0;--i) if (plan.used&(1U<<i)) remove_hand_card(1,static_cast<std::size_t>(i));
     const bool single=field<0 && plan.path.size()==1;
-    if (field>=0) cpu.field[static_cast<std::size_t>(field)]={result->id,action.guardian,false,set_replacement};
+    if (field>=0) cpu.field[static_cast<std::size_t>(field)]={result->id,action.guardian,false,set_replacement && config_.rules<3};
     else cpu.field.push_back({result->id,action.guardian,false,single});
     state_.played_this_turn=true;
     return {true,std::nullopt,{{EventType::CardPlayed,1,0,result->id,field>=0 ? field : single ? 0 : order,

@@ -1,10 +1,16 @@
-# FM Port Native + FM Card Studio 0.12.61 development build
+# FM Port Native + FM Card Studio 0.12.62 development build
 
-New in this build: buttons and scenes answer after the same delay as in the
-original, on the duel table, in the menus, in Trade and on the password page.
-The camera of the table and the turning cards were rebuilt. In LOAD, SAVE,
-Free Duel and Trade only Cross or Square answer a question. `VERIFY_V01261.md`
-in support/docs lists everything. Saves of 0.12.58 to 0.12.61 work in all four.
+New in this build: set cards, equip cards, combinations and cards that turn over
+move on the duel table as they do in the original. The light of a combination
+differs each time. A monster that the computer puts over its own on a full field
+lies face up. `VERIFY_V01262.md` in support/docs lists everything.
+
+Saves of 0.12.58 to 0.12.62 work in all five versions, with one exception: a
+duel that was begun in 0.12.62 and saved in the middle needs 0.12.62.
+
+Since 0.12.61 buttons and scenes answer after the same delay as in the original,
+on the duel table, in the menus, in Trade and on the password page. In LOAD,
+SAVE, Free Duel and Trade only Cross or Square answer a question.
 
 If you built the Remastered texture pack, run `scripts/build_hd_pack.sh` from the
 source once more with `FM_HD_UPDATE=1`. It redraws the back of the cards, which

@@ -279,6 +279,9 @@ if [ -f "$repo_root/app/project.godot" ]; then
   if [ "$only_graphical" != 1 ]; then
     start_check headless FM_NATIVE_SMOKE_OK 0 headless_smoke
     start_check cards FM_RETAIL_CARD_SMOKE_OK 0 retail_card_smoke
+    start_check merge-light FM_MERGE_LIGHT_OK 0 merge_light_smoke
+    start_check turning-cards FM_TURNING_CARDS_OK 0 turning_cards_smoke
+    start_check carried-cards FM_CARRIED_CARDS_OK 0 carried_cards_smoke
   fi
   if [ -z "${FM_CACHE:-}" ]; then
     start_check name-entry FM_RETAIL_NAME_ENTRY_SMOKE_SKIPPED 0 retail_name_entry_smoke

@@ -1,9 +1,11 @@
-# Native 0.12.61 • When the original answers
+# Native 0.12.62 • Every card on its own path
 
 This is a playable development milestone, not a retail parity certification.
 Keep the whole application folder together. The game and Studio run natively
 from the same verified private USA import. Neither requires an emulator.
 
+See [0.12.62 checks](VERIFY_V01262.md) for the paths of cards on the duel table
+and the light of combinations.
 See [0.12.61 checks](VERIFY_V01261.md) for the timing of buttons and scenes,
 the turning cards and the password page.
 See [0.12.60 checks](VERIFY_V01260.md) for the opening, the movement of the

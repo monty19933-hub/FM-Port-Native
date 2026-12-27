@@ -182,11 +182,13 @@ static func _load_motion() -> bool:
 
 static func _quad(r, t: Array) -> void:
 	# The GPU rejects oversized primitives before clipping. The
-	# long rays of a heavy strike can cross the vertical limit.
+	# long rays of a heavy strike can cross either limit.
 	for a in [1,6]:
 		var low := mini(t[a+1],mini(t[a+6],t[a+11]))
 		var high := maxi(t[a+1],maxi(t[a+6],t[a+11]))
-		if high-low<512:
+		var left := mini(t[a],mini(t[a+5],t[a+10]))
+		var right := maxi(t[a],maxi(t[a+5],t[a+10]))
+		if high-low<512 and right-left<1024:
 			r._triangle(t,a,a+5,a+10,-1,128,-1,-7 if r.additive else -1)
 
 

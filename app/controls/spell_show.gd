@@ -41,8 +41,9 @@ const SWEEP := [62,71,88,106,123]
 ## Light that turns monsters face up: when, and whether on both sides.
 const TAILS := {348:15,655:22}
 const TURNS := {348:[46,[1]],350:[90,[0,1]]}
-## The light on such a card, sixteen fields from its back to its front.
-const TURNING := [168,166,160,150,137,122,112,104,95,90,85,81,86,90,93,95,96]
+## The light on such a card in sixteenths, sixteen fields from its back to its
+## front.
+const TURNING := [2694,2660,2563,2404,2203,1955,1801,1676,1520,1451,1361,1308,1380,1448,1500,1524,1537]
 ## A vortex: when the light goes, when the first card leaves the table, how
 ## often another one follows and how long it flies.
 const DUSK := 45

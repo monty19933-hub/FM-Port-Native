@@ -1088,6 +1088,15 @@ func _read_outcome(list: String, order: int, field: int) -> bool:
 	return true
 
 
+# Chance in a scene comes from the state of the duel, so that a scene that is
+# drawn again looks the same.
+func _moment() -> int:
+	var sum := int(state.get("turn",0))
+	for player in state.get("players",[]):
+		sum = sum*31+int(player.get("life_points",0))*64+int(player.get("deck_remaining",0))
+	return sum
+
+
 # An equip card meets a monster of its owner. The card lies first.
 func _read_mount(place: int, field: int) -> bool:
 	if not _read_outcome("mounts",place,field):
@@ -1098,7 +1107,7 @@ func _read_mount(place: int, field: int) -> bool:
 		"result":result,"success":step!="retain","retain":false,"equip":step=="equip"}])
 	merge_order.assign([place,-field-1])
 	merge_duration = FMMergeShow.plan(merge_steps,FMMergeShow.Tail.STAR if _names_star() else
-		(FMMergeShow.Tail.RISE if candidates[0].kept else FMMergeShow.Tail.NONE))
+		(FMMergeShow.Tail.RISE if candidates[0].kept else FMMergeShow.Tail.NONE),_moment())
 	face_up = true
 	return true
 
@@ -1122,7 +1131,7 @@ func _prepare_chain(field: int) -> bool:
 		merge_steps.append({"first":prev,"next":hand[slot],"result":result,"success":success,"retain":step=="retain","equip":step=="equip"})
 		prev = result
 	merge_duration = FMMergeShow.plan(merge_steps,FMMergeShow.Tail.STAR if _names_star() else
-		(FMMergeShow.Tail.RISE if candidates[0].get("kept",false) else FMMergeShow.Tail.NONE))
+		(FMMergeShow.Tail.RISE if candidates[0].get("kept",false) else FMMergeShow.Tail.NONE),_moment())
 	if field>=0:
 		merge_steps[0].covered = state.players[0].field[field].get("face_down",false)
 		merge_order.push_front(-field-1)

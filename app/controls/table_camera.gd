@@ -82,12 +82,17 @@ static func seen(rows: Array, x: int, y: int, z: int) -> Vector3i:
 
 ## Corners of one card or of its shadow (height 0) in the order they are
 ## drawn, with the distance as z. `owner` is 0 or 1, `row` 0 for monsters.
-static func card(rows: Array, owner: int, row: int, slot: int, back: bool, defending: bool, height := HEIGHT) -> Array:
+## `angle` tips the card about the line that runs away from its owner; the
+## shadow stays on the ground and only becomes narrower.
+static func card(rows: Array, owner: int, row: int, slot: int, back: bool, defending: bool, height := HEIGHT, angle := 0) -> Array:
 	var turned := -1 if owner==1 else 1
 	var from: Array = CORNERS[int(not back)+2*int(defending)]
+	var wide := _sine(angle+TURN/4)
+	var steep := _sine(angle) if height else 0
 	var list := []
 	for i in 4:
-		list.append(seen(rows,turned*(COLUMN*(slot-2)+from[2*i]),height,turned*(ROWS[row]+from[2*i+1])))
+		var x: int = turned*from[2*i]
+		list.append(seen(rows,turned*COLUMN*(slot-2)+(x*wide>>12),height+(x*steep>>12),turned*(ROWS[row]+from[2*i+1])))
 	return list
 
 

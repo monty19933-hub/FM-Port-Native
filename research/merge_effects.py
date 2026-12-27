@@ -7,6 +7,10 @@ field 0 where the second card starts to approach the first. A primitive is
 [code, clut, [[x,y,u,v], ...], [colour, ...]]. Only the added light is
 kept: corners, texture corners and brightness. No picture data is emitted.
 
+Rays and sparks leave in directions of chance, so theirs are not kept: a
+field only says how bright they are and for how long they have been on their
+way. merge_show.gd draws new ones for every scene.
+
 The colour of the light follows one rule for every card:
     min(rise, base - fall) >> shift
 so a single recording serves all equip cards. Everything is checked
@@ -26,6 +30,10 @@ OWN = 255
 # The picture before the burst stays for one more field: the original is still
 # busy with the light that follows.
 HELD = {"equip": 42, "sword": 54}
+# The recording lacks one picture here and shows the next one twice. Every
+# shape moves and fades evenly, so it lies in the middle.
+MISSED = {"fuse": 82, "equip": 55, "sword": 67}
+CHANCE = (RAY, STAR)
 
 
 def split(colour):
@@ -55,13 +63,15 @@ def level(kinds, base):
 
 
 def reduce(track):
+    """For each field: rise, fall and [kind, shift, own, lit, corners]."""
     base = track["base"]
+    fields = []
     for primitives in track["fields"]:
         kinds = [(kind_of(p[0], p[1]), p[2], p[3]) for p in primitives]
         kinds = [k for k in kinds if k[0] is not None]
         rise, fall = level(kinds, base)
         full = [min(rise, max(0, c-fall)) for c in base]
-        data = bytearray([rise, fall])
+        shapes = []
         for kind, corners, colours in kinds:
             assert len(corners) == 4
             colours = colours*4 if len(colours) == 1 else colours
@@ -72,10 +82,42 @@ def reduce(track):
                 shift = OWN
             lit = sum(1 << i for i, c in enumerate(colours) if split(c) == top)
             assert all(split(c) == top or not c for c in colours)
-            data += struct.pack("<BBBB", kind, shift, top[0], lit)
+            if kind in CHANCE:
+                # The wide half of a ray has half the light of the narrow one.
+                assert shift != OWN and lit == (12 if kind == RAY else 15)
+                seen = next((s for s in shapes if s[0] == kind), None)
+                if seen:
+                    seen[1] = min(seen[1], shift)
+                    continue
+                corners = []
+            shapes.append([kind, shift, top[0], lit, [(list(c)+[0, 0])[:4] for c in corners]])
+        fields.append([rise, fall, shapes])
+    return fields
+
+
+def between(first, last, base):
+    rise, fall = [(first[i]+last[i])//2 for i in (0, 1)]
+    full = min(rise, max(0, base[0]-fall))
+    shapes = []
+    assert len(first[2]) == len(last[2])
+    for a, b in zip(first[2], last[2]):
+        assert a[0] == b[0] and a[1] == b[1] and a[3] == b[3]
+        own = (a[2]+b[2])//2 if a[1] == OWN else full >> a[1]
+        shapes.append([a[0], a[1], own, a[3], [[(p+q+1)//2 for p, q in zip(c, d)] for c, d in zip(a[4], b[4])]])
+    return [rise, fall, shapes]
+
+
+def pack(fields):
+    age = dict.fromkeys(CHANCE, 0)
+    for rise, fall, shapes in fields:
+        data = bytearray([rise, fall])
+        for kind, shift, own, lit, corners in shapes:
+            if kind in CHANCE:
+                own, lit = age[kind], 0
+                age[kind] += 1
+            data += struct.pack("<BBBB", kind, shift, own, lit)
             for corner in corners:
-                x, y, u, v = (list(corner)+[0, 0])[:4]
-                data += struct.pack("<hhBB", x, y, u, v)
+                data += struct.pack("<hhBB", *corner)
         yield bytes(data)
 
 
@@ -87,10 +129,14 @@ def main():
     frames, starts = [], []
     for name in ("fuse", "equip", "sword"):
         starts.append(len(frames))
-        track = list(reduce(json.loads((args.traces/(name+".json")).read_text())))
+        track = json.loads((args.traces/(name+".json")).read_text())
+        fields = reduce(track)
         if name in HELD:
-            track[HELD[name]] = track[HELD[name]-1]
-        frames += track
+            fields[HELD[name]] = fields[HELD[name]-1]
+        missed = MISSED[name]
+        assert fields[missed] == fields[missed+1]
+        fields[missed] = between(fields[missed-1], fields[missed+1], track["base"])
+        frames += pack(fields)
     starts.append(len(frames))
     offsets = [0]
     for frame in frames:

@@ -203,6 +203,7 @@ func table(index: int, players: Array, lifted := [], rows := [], ground := 128, 
 				var defending: bool = item.get("defending",false)
 				things.append([base+5*int(defending)+int(item.slot),item.get("face_down",false),defending,item.get("has_attacked",false),item.card,int(item.slot)])
 	if rows.size():
+		_seen_from = FMTableEyes.rows(index)
 		for thing in things:
 			var enemy: bool = thing[0]/15!=mover
 			var row := 1 if int(thing[0])%15>=10 else 0
@@ -210,7 +211,7 @@ func table(index: int, players: Array, lifted := [], rows := [], ground := 128, 
 			if y<240:
 				var column: int = 4-thing[5] if enemy else thing[5]
 				if turn.size() and not thing[1]:
-					_rising(thing,column,y,enemy,turn[0],turn[1])
+					_rising(thing,column,y,turn[0],turn[1])
 					continue
 				var inset: int = 0 if rows.size()<5 or not enemy else [rows[4],0,0,0,-rows[4]][column]
 				_above(thing,Vector2i(COLUMNS[column]+inset-(4 if thing[2] else 0),y+(4 if thing[2] else 0)))
@@ -226,7 +227,7 @@ func table(index: int, players: Array, lifted := [], rows := [], ground := 128, 
 		if j==16:
 			thing[1] = false
 		if j%16:
-			_shadow(_narrow(view.cards[thing[0]].shadow,thing[2],j),_order(true,thing[2]))
+			_shadow(_tipped(thing,true,128*j,0)[0],[0,1,2,3])
 		else:
 			_shadow(_leaning(view.cards[thing[0]].shadow,thing,0),_order(thing[1],thing[2]))
 	var layer := FMSpellShow.Layer.FAR
@@ -239,7 +240,7 @@ func table(index: int, players: Array, lifted := [], rows := [], ground := 128, 
 				layer += 1
 		var j: int = turning.get(int(not own),0) if thing[1] and int(thing[0])%15<10 else 0
 		if j:
-			_flipping_over(view.cards[thing[0]],j,thing)
+			_flipping_over(thing,j)
 			continue
 		_lying(view.cards[thing[0]],_leaning(view.cards[thing[0]].corners,thing),thing[4],thing[1],thing[2],thing[3])
 	while not spell.is_empty() and layer<=FMSpellShow.Layer.TABLE:
@@ -247,59 +248,36 @@ func table(index: int, players: Array, lifted := [], rows := [], ground := 128, 
 		layer += 1
 
 
-# A card lying on the table turns about a line that runs away from the
-# player, eleven and a quarter degrees a field: 16 fields for half a turn. The
-# edge on the left of the screen goes up; on a card in defense of the other
-# side it is the right one. Measured in the view of the table before a spell.
-const TILT := 0.4086
-const AWAY := 635.9
-const ABOVE := -39.14
-const ROW := [-71.6,142.7]
-const COLUMN := 74.7
-const EDGES := [26.5,28.1,31.4,32.4]
+# A spell turns a card over in 16 fields. Its edge on the left of the screen
+# goes up, whoever owns it. Light falls on each corner by its distance.
+func _flipping_over(thing: Array, j: int) -> void:
+	var now := _half_over(thing,j)
+	var light: Array = now[1].map(func(z): return FMTableCamera.dimmed(FMSpellShow.TURNING[j],z)/(32 if thing[3] else 16))
+	_card_quad(now[0],thing[4],now[2],light)
 
-# The corners of a back as [x, y, distance].
-static func _tipped(foe: bool, slot: int, defending: bool, j: int) -> Array:
-	var turn := PI*j/16*(-1 if foe and defending else 1)
-	var side := 1 if foe else -1
+
+# Corners, their distances and whether the back is seen after j sixteenths.
+func _half_over(thing: Array, j: int) -> Array:
+	var now := _tipped(thing,false,128*j-FMTableCamera.TURN/2)
+	var back := not _faces_us(now[0])
+	return (_tipped(thing,true,128*j) if back else now)+[back]
+
+
+# The corners of a card tipped by `angle`, in the order they are drawn, and
+# the distance of each.
+func _tipped(thing: Array, back: bool, angle: int, height := FMTableCamera.HEIGHT) -> Array:
+	var place := int(thing[0])%15
 	var c := []
-	for k in 4:
-		var across: float = -EDGES[0] if k&1==0 else EDGES[1]
-		var along: float = EDGES[2] if k<2 else -EDGES[3]
-		var x := side*(-along if defending else across)
-		var z: float = side*(-across if defending else -along)
-		z = ROW[int(foe)]+z
-		var away := AWAY+z*cos(TILT)+x*sin(turn)*sin(TILT)
-		c.append(Vector3(160+320*((2-slot)*side*COLUMN+x*cos(turn))/away,120+320*(ABOVE+x*sin(turn)*cos(TILT)-z*sin(TILT))/away,away))
-	return c
+	var far := []
+	for corner in FMTableCamera.card(_seen_from,int(thing[0])/15,int(place>=10),thing[5],back,thing[2],height,-angle if mover else angle):
+		c.append_array([corner.x,corner.y])
+		far.append(corner.z)
+	return [c,far]
 
 
-# Its shadow only becomes narrow.
-static func _narrow(shadow: Variant, defending: bool, j: int) -> Array:
-	var c := Array(shadow)
-	for k in ([0,1] if defending else [0,2]):
-		var other: int = k+(2 if defending else 1)
-		for axis in 2:
-			var middle := (int(c[2*k+axis])+int(c[2*other+axis]))/2.0
-			var half := (int(c[2*other+axis])-int(c[2*k+axis]))/2.0*cos(PI*j/16)
-			c[2*k+axis] = roundi(middle-half)
-			c[2*other+axis] = roundi(middle+half)
-	return c
-
-
-func _flipping_over(cell: Dictionary, j: int, thing: Array) -> void:
-	var foe: bool = int(thing[0])/15!=mover
-	var order := _order(true,thing[2])
-	var rest := _tipped(foe,thing[5],thing[2],0)
-	var now := _tipped(foe,thing[5],thing[2],j)
-	var c := []
-	var light := []
-	for k in 4:
-		c.append(int(cell.corners[2*order[k]])+roundi(now[k].x-rest[k].x))
-		c.append(int(cell.corners[2*order[k]+1])+roundi(now[k].y-rest[k].y))
-		light.append(int(FMSpellShow.TURNING[j]*clampf(4154.1/now[k].z-4.657,0,1))/(2 if thing[3] else 1))
-	var back: bool = (c[2]-c[0])*(c[5]-c[1])<(c[3]-c[1])*(c[4]-c[0])
-	_card_quad(c,thing[4],back,light)
+# Not from behind, and not exactly from the edge.
+static func _faces_us(c: Array) -> bool:
+	return (c[2]-c[0])*(c[5]-c[1])>(c[3]-c[1])*(c[4]-c[0])
 
 
 ## A card on its way into a vortex. Its flight is known for one that lies
@@ -361,30 +339,27 @@ func _above(thing: Array, at: Vector2i) -> void:
 # Straight from above a card shows its picture, from anywhere else its empty
 # front. It turns over once when the camera has arrived, and back before the
 # camera leaves. j: 0 to 6; only on the way back it is seen from the edge.
-func _rising(thing: Array, column: int, y: int, enemy: bool, j: int, leaving: bool) -> void:
+func _rising(thing: Array, column: int, y: int, j: int, leaving: bool) -> void:
 	var defending: bool = thing[2]
 	var shade := (DIMMED if thing[3] else 128)*dusk/128
-	var c: Array = (SIDE if defending else REVEAL)[j]
 	if j>3:
-		_angled(_moved(c,COLUMNS[column],y),thing[4],shade,false,defending,
+		_angled(_moved((SIDE if defending else REVEAL)[j-4],COLUMNS[column],y),thing[4],shade,false,defending,
 			(SIDE_FACES if defending else REVEAL_FACES)[j-4].map(func(part): return _moved(part,COLUMNS[column],y) if part.size() else part))
 		return
 	if j==3 and not leaving:
 		return
-	var owner := int(thing[0])/15
-	var aside := owner if j<3 else 0
-	var left: int = (SIDE_LEFT if defending else RISE_LEFT)[j][column]+aside
-	var right: int = (SIDE_RIGHT if defending else RISE_RIGHT)[j][column]+aside
-	var dark: Array = (SIDE_SHADOW if defending else RISE_SHADOW)[j][column]
-	if enemy and not defending:
-		y -= 2
-	var top := y+(7 if defending else 4)
-	var low := y+(53 if defending else 57)
-	_shadow([dark[0]+aside,top,dark[1]+aside,top,dark[0]+aside,low,dark[1]+aside,low],[0,1,2,3])
-	var corners := [left,y+int(c[0]),right,y+int(c[1]),left,y+int(c[2]),right,y+int(c[3])]
-	if enemy:
-		corners = [corners[6],corners[7],corners[4],corners[5],corners[2],corners[3],corners[0],corners[1]]
-	_card_quad(corners,thing[4],left>right,int(REVEAL_LIGHT[j])*shade/128,_order(false,defending))
+	var seen := _on_edge(thing,j)
+	_shadow(seen[0],[0,1,2,3])
+	_card_quad(seen[1],thing[4],seen[2],int(REVEAL_LIGHT[j])*shade/128)
+
+
+# A card turns a sixteenth of a circle in each of the first four fields.
+# Corners of the shadow and of the card, and whether its back is seen.
+func _on_edge(thing: Array, j: int) -> Array:
+	var angle := 256*(j+1)
+	var front: Array = _tipped(thing,false,angle)[0]
+	var back := not _faces_us(front)
+	return [_tipped(thing,false,angle,0)[0],_tipped(thing,true,angle+FMTableCamera.TURN/2)[0] if back else front,back]
 
 
 # Hidden cards show their place in the deck instead of what they are.
@@ -573,6 +548,8 @@ func _dissolve(card: Dictionary, step: int, show: Dictionary) -> void:
 	var w := floori(160+70*size)-x0
 	var h := floori(120+98*size)-y0
 	var level := 128-4*step
+	# The first field shows the picture as it is, without stretching it.
+	var plain := step==0
 	if hd:
 		var tint := Color.WHITE*(level/128.0)
 		tint.a = 1
@@ -580,8 +557,8 @@ func _dissolve(card: Dictionary, step: int, show: Dictionary) -> void:
 			hd.stamp(_captured,Rect2(x0,y0,w,h),tint,blend)
 	var first := maxi(0,x0)
 	var last := mini(320,x0+w)
-	var du := (139<<12)/w
-	var dv := (195<<12)/h
+	var du := 4096 if plain else (139<<12)/w
+	var dv := 4096 if plain else (195<<12)/h
 	var columns := PackedInt32Array()
 	for x in range(first,last):
 		columns.append(2+((2048+(x-x0)*du)>>12))
@@ -592,10 +569,10 @@ func _dissolve(card: Dictionary, step: int, show: Dictionary) -> void:
 		# The lower right triangle counts its rows from the lower edge.
 		var upper := (24+((2048+(y-y0)*dv)>>12))*320
 		var lower := (24+(((195<<12)+2048+(y-y0-h)*dv)>>12))*320
-		var split := x0+w-ceili(float((y-y0)*w)/h)-first
+		var split := w if plain else x0+w-ceili(float((y-y0)*w)/h)-first
 		for i in columns.size():
 			var c := src[(upper if i<split else lower)+columns[i]]
-			var d: int = matrix[bias+((first+i)&3)]
+			var d: int = 0 if plain else matrix[bias+((first+i)&3)]
 			var p := pixels[dst+i]
 			pixels[dst+i] = maxi(p&31,clampi((((c&31)*level>>4)+d)>>3,0,31))|(maxi((p>>5)&31,clampi((((c>>5&31)*level>>4)+d)>>3,0,31))<<5)|(maxi((p>>10)&31,clampi((((c>>10&31)*level>>4)+d)>>3,0,31))<<10)
 
@@ -674,9 +651,8 @@ const RISING := [[7,107,17,56,66,119,76,68],[12,106,25,56,70,121,83,71],[19,106,
 const HUD_OUT := [0,0,2,5,11,19,29,40,52,64]
 const SHRINK := [[0,0,52,0,0,60,52,60],[0,0,51,-1,0,59,51,60],[1,0,50,-1,1,59,50,60],[2,1,49,-2,2,58,49,61],[4,1,48,-2,4,58,48,61],
 	[7,1,46,-2,7,58,46,61],[10,1,43,-3,10,58,43,62],[12,2,40,-3,12,57,40,62],[16,2,35,-3,16,57,35,62],[19,2,32,-3,19,57,32,62],[23,2,28,-3,23,57,28,62]]
-## A card on the table turns its face up.
-const REVEAL := [[-1,2,57,57],[-3,3,58,57],[-4,4,58,57],[-4,5,58,57],
-	[16,2,35,-3,16,57,35,62],[8,1,45,-3,8,58,45,62],[1,0,50,-2,1,59,50,61]]
+## A card on the table turns its face up: its picture in the last three fields.
+const REVEAL := [[16,2,35,-3,16,57,35,62],[8,1,45,-3,8,58,45,62],[1,0,50,-2,1,59,50,61]]
 const REVEAL_LIGHT := [93,86,85,95]
 ## The picture, the figures and the star on its face, then the word of a
 ## magic card, during the last three fields.
@@ -685,17 +661,8 @@ const REVEAL_FACES := [
 	[[11,7,40,4,11,37,40,38],[34,48,40,48,34,56,40,57],[34,40,40,40,34,48,40,48],[28,48,34,48,28,56,34,56],[28,40,34,40,28,48,34,48],[23,47,28,48,23,55,28,56],[23,39,28,40,23,47,28,48],[17,47,23,47,17,55,23,55],[17,39,23,39,17,47,23,47],[11,39,16,39,11,54,16,55],[14,39,36,40,14,55,36,57]],
 	[[7,6,44,5,7,37,44,38],[37,48,44,48,37,56,44,56],[37,40,44,40,37,48,44,48],[29,48,37,48,29,56,37,56],[29,40,37,40,29,48,37,48],[22,47,29,48,22,55,29,56],[22,39,29,40,22,47,29,48],[14,47,22,47,14,55,22,55],[14,39,22,39,14,47,22,47],[6,39,13,39,6,55,13,55],[9,39,39,40,9,55,39,56]],
 ]
-## Left and right edges of the card and its shadow for each space during the
-## first three fields. The camera sees the outer ones more from the side.
-const RISE_LEFT := [[-4,66,136,205,275],[-2,69,141,213,284],[3,76,149,222,295],[13,86,160,233,306]]
-const RISE_RIGHT := [[51,116,182,248,313],[48,112,176,240,304],[42,105,168,230,293],[35,97,160,222,284]]
-const RISE_SHADOW := [[[13,56],[75,118],[138,181],[201,244],[263,306]],[[18,50],[81,113],[143,176],[206,238],[269,301]],[[25,42],[88,105],[151,168],[213,230],[276,293]],[[34,34],[97,97],[160,160],[222,222],[285,285]]]
 ## The same for a card in defence, which lies on its side.
-const SIDE := [[1,5,53,53],[0,7,53,53],[-1,7,53,53],[-2,8,52,53],
-	[14,53,14,6,38,58,38,1],[5,54,5,5,48,58,48,1],[-2,55,-2,4,54,57,54,2]]
-const SIDE_LEFT := [[-8,62,132,203,273],[-7,65,138,210,283],[-1,73,147,221,295],[11,85,160,234,308]]
-const SIDE_RIGHT := [[54,119,185,250,315],[52,115,178,242,305],[45,107,169,231,294],[36,98,160,221,283]]
-const SIDE_SHADOW := [[[10,58],[73,121],[135,184],[198,246],[261,309]],[[15,53],[78,116],[141,178],[203,241],[266,304]],[[23,44],[86,107],[149,169],[211,232],[274,295]],[[34,34],[97,97],[160,160],[222,222],[285,285]]]
+const SIDE := [[14,53,14,6,38,58,38,1],[5,54,5,5,48,58,48,1],[-2,55,-2,4,54,57,54,2]]
 const SIDE_FACES := [
 	[[16,48,16,11,29,50,29,9],[32,17,32,8,35,16,35,8],[29,17,29,9,32,17,32,8],[32,25,32,17,35,25,35,16],[29,25,29,17,32,25,32,17],[32,34,32,25,35,34,35,25],[29,34,29,25,32,34,32,25],[32,42,32,34,35,43,35,34],[29,42,29,34,32,42,32,34],[29,51,29,43,35,52,35,44],[]],
 	[[9,48,9,11,31,50,31,9],[38,17,38,9,45,17,45,8],[33,17,33,9,38,17,38,9],[38,25,38,17,45,25,45,17],[33,25,33,17,38,25,38,17],[38,34,38,25,45,34,45,25],[33,34,33,25,38,34,38,25],[38,42,38,34,45,42,45,34],[33,42,33,34,38,42,38,34],[33,51,33,43,45,52,45,43],[]],
@@ -704,11 +671,11 @@ const SIDE_FACES := [
 ## A monster changes between attack and defence.
 const TWIST := [[0,0,52,0,0,60,52,60],[-6,5,45,-5,6,64,57,54],[-10,12,38,-8,13,67,61,47],[-13,19,30,-10,21,69,64,40],[-14,27,23,-10,28,69,65,32],
 	[-14,34,15,-9,36,68,65,25],[-12,42,8,-6,43,65,63,17],[-9,49,1,-2,50,61,60,10],[-4,56,-4,4,56,56,56,4]]
-## A card of the back row comes up to be used, from the fifth space.
-const COMING := [[259,113,310,112,259,172,310,173],[259,113,304,110,259,170,304,173],[257,112,296,109,257,169,296,172],
-	[251,110,281,106,251,167,281,171],[244,109,261,104,244,164,261,169],[235,106,240,101,235,161,240,166],
-	[217,98,224,103,217,163,224,158],[196,95,215,100,196,160,215,155],[173,93,205,97,173,158,205,154],
-	[155,91,196,94,155,154,196,151],[143,89,190,92,143,152,190,149],[135,89,186,90,135,150,186,149]]
+## A card of the back row on its way to the middle and back: how far its
+## corners are from where it would lie flat while it turns over.
+const LEANING := [[0,0,51,-1,0,59,51,60],[3,1,48,-2,3,58,48,61],[7,1,46,-2,7,58,46,61],[11,1,41,-3,11,58,41,62],
+	[17,2,34,-3,17,57,34,62],[23,2,28,-3,23,57,28,62],[21,-3,28,2,21,62,28,57],[15,-3,34,2,15,62,34,57],
+	[8,-3,40,1,8,62,40,58],[3,-2,44,1,3,61,44,58],[1,-2,48,1,1,61,48,58],[-1,-1,50,0,-1,60,50,59]]
 const OPENED := 303
 const DEALT := 65
 
@@ -719,12 +686,13 @@ static func _along(index: int, point: Array) -> Vector2i:
 	return Vector2i(roundi(lerpf(14+60*index,134,(point[0]-14)/120.0)),point[1])
 
 
-# How the computer moves a card of its hand: half a wave of 16 fields that
-# stops one step before its goal.
-static func _drift(from: Vector2i, to: Vector2i, i: int) -> Vector2i:
-	if i>15:
+# How a card moves over the table: half a wave that stops one step before its
+# goal. The step is a whole number, so twelve fields do not quite fill it.
+static func _drift(from: Vector2i, to: Vector2i, i: int, fields := 16) -> Vector2i:
+	if i>=fields:
 		return to
-	var wave := roundi(4096*cos(PI*i/16))
+	@warning_ignore("integer_division")
+	var wave := roundi(4096*cos(PI*(2048/fields*i)/2048))
 	var middle := (from+to)/2
 	return middle+(from-middle)*wave/4096
 
@@ -818,13 +786,14 @@ static func length_of(clip: Dictionary) -> int:
 		"strike": return LEAD+58-_alone(clip)
 		"settle": return 6
 		"down": return 18+_settling(clip.players)
-		"reveal","unreveal": return 12
+		"reveal": return 14
+		"unreveal": return 14
 		"twist": return 8
 		"use":
 			var show: Dictionary = clip.get("show",{})
 			return FADES+17+_settling(clip.after)+int(show.get("camera",FMSpellShow.NOTHING))+int(show.get("linger",0))-int(clip.get("skip",26 if clip.from=="hand" else 0))
 		"gather": return 37+_calm(clip.players)
-		"fetch": return 61
+		"fetch": return 46 if clip.get("flying",false) else 61
 		"climb": return 17
 		"descend": return 18
 		"trap": return LEAD+ANSWER+8
@@ -899,21 +868,16 @@ func _turning_up(o: Dictionary, j: int, row: int, slot: int, card: Dictionary, s
 	if j>6:
 		return
 	o.lifted = [[0,row,slot]]
-	var c: Array = REVEAL[maxi(j,0)]
 	if j==3:
 		return
-	var y := 113 if row==BACK else 54
 	if j>3:
-		o.under = [["real",_moved(c,COLUMNS[slot],y),card,DIMMED if spent else 128,false,
+		var y := 113 if row==BACK else 54
+		o.under = [["real",_moved(REVEAL[j-4],COLUMNS[slot],y),card,DIMMED if spent else 128,false,
 			REVEAL_FACES[j-4].map(func(part): return _moved(part,COLUMNS[slot],y))]]
 		return
-	# Player 2 sees everything one pixel further right, but for three edges.
-	var left: int = RISE_LEFT[j][slot]+mover
-	var right: int = RISE_RIGHT[j][slot]+(0 if j==2 and slot==2 or j==1 and slot==4 else mover)
-	var dark: Array = RISE_SHADOW[j][slot]
-	var aside := 0 if j==2 and slot==2 else mover
-	o.under = [["shadow",[dark[0]+aside,y+4,dark[1]+aside,y+4,dark[0]+aside,y+57,dark[1]+aside,y+57],0xe7],
-		["quad",[left,y+c[0],right,y+c[1],left,y+c[2],right,y+c[3]],card,left>right,REVEAL_LIGHT[j]/(2 if spent else 1)]]
+	_seen_from = FMTableEyes.rows(o.view)
+	var seen := _on_edge([15*mover+(10 if row==BACK else 0)+slot,false,false,spent,card,slot],j)
+	o.under = [["shadow",seen[0],0xe7,[0,1,2,3]],["quad",seen[1],card,seen[2],REVEAL_LIGHT[j]/(2 if spent else 1)]]
 
 
 # Camera position on one of the ways to the near views. It arrives with the
@@ -1069,13 +1033,14 @@ func moment(clip: Dictionary, k: int) -> Dictionary:
 		"climb":
 			# The cross-hairs rise from an equip card to the first monster space.
 			_stand(o,"field" if k<8 else "place",STILL)
-			o.low = [174,{}]
-			o.high = [CLIMB[k],clip.get("under",{})]
+			o.low = [174,clip.get("card",{}),true]
+			# What the cross-hairs point at is only told once they arrive.
+			o.high = [CLIMB[k],{}]
 			o.frame = Vector2i(FRAMES[clip.slot],111 if k<8 else 112)
-			o.sight = Vector2i(_glide(clip.slot,0,k),_climbing(k))
+			o.sight = Vector2i(_glide(clip.slot,clip.get("column",0),k),_climbing(k))
 		"descend":
 			_stand(o,"place" if k<9 else "field",STILL)
-			o.low = [174,{}]
+			o.low = [174,clip.get("card",{}),true]
 			o.high = [DROP[k] if k<DROP.size() else 240,clip.get("under",{})]
 			o.frame = Vector2i(FRAMES[clip.slot],112 if k<9 else 111)
 			o.sight = Vector2i(_glide(clip.column,clip.slot,mini(k,16)),_climbing(16-mini(k,16)))
@@ -1086,7 +1051,7 @@ func moment(clip: Dictionary, k: int) -> Dictionary:
 			o.view = path("aim")[b]
 			o.rows = _between(b)
 			o.low = [174,clip.card,true]
-			o.high = [CLIMB[b],clip.get("other",{})]
+			o.high = [CLIMB[b],{}]
 			o.frame = Vector2i(FRAMES[clip.slot],_away(b))
 			o.sight = Vector2i(_glide(clip.slot,clip.column,b),53+SIGHT_SWAY[b]-int(mover==1 and b in [4,8,12]))
 		"unaim":
@@ -1108,13 +1073,13 @@ func moment(clip: Dictionary, k: int) -> Dictionary:
 			_stand(o,"field",k)
 			o.low = [RAISE[clampi(k,0,16)],{}]
 		"reveal","unreveal":
-			var j: int = k if clip.scene=="reveal" else 11-k
+			var back: bool = clip.scene=="unreveal"
 			_stand(o,"field",STILL)
 			o.lifted = [[0,BACK,clip.slot]]
-			o.shade = maxi(32,120-8*j)
-			o.ground = 128-8*j
-			o.low = [174,{}]
-			o.loose = [_coming(clip.card,clip.slot,j,clip.get("open",false))]
+			o.shade = mini(128,40+8*k) if back else maxi(32,120-8*k)
+			o.ground = mini(128,32+8*k) if back else maxi(32,128-8*k)
+			o.low = [174,clip.card,true]
+			o.loose = [_coming(clip.card,clip.slot,k,clip.get("open",false),clip.get("shown",true),back)]
 		"twist":
 			var j: int = 8-k if clip.defending else k
 			_stand(o,"field",STILL)
@@ -1206,7 +1171,8 @@ func _charge(o: Dictionary, clip: Dictionary, tick: int) -> void:
 
 
 # The cards to combine stay where they are on the screen while the camera
-# goes back up, and turn their faces before they fly together.
+# goes back up. Where somebody else has to see what they are, they turn their
+# faces before they fly together. Otherwise they turn on the way ("flying").
 func _gather(o: Dictionary, clip: Dictionary, k: int) -> void:
 	var marks: Array = clip.get("marks",[])
 	var order: Array = clip.order
@@ -1222,7 +1188,7 @@ func _gather(o: Dictionary, clip: Dictionary, k: int) -> void:
 	o.loose = []
 	if clip.slot>=0:
 		o.lifted = [[0,MONSTERS,clip.slot]]
-		o.under = [_turning_over(clip.monster,Vector2i(COLUMNS[clip.slot],55),clip.monster_back,sink+1)]
+		o.under = [_turning_over(clip.monster,Vector2i(COLUMNS[clip.slot],55),clip.monster_back,-1 if clip.get("flying",false) else sink+1)]
 	if sink<SINK.size():
 		var y: int = SINK[sink] if sink>=0 else 174
 		o.low = [y,clip.card]
@@ -1230,7 +1196,10 @@ func _gather(o: Dictionary, clip: Dictionary, k: int) -> void:
 	if sink>=0 or marks.is_empty():
 		for i in order.size():
 			var at := Vector2i(14+60*int(order[i]),142 if order.size()>1 else 146)
-			o.loose.append(_turning_over(clip.cards[i],clip.get("rest",at),clip.back,sink+1,true))
+			if clip.get("flying",false):
+				o.loose.append(_shown_at(clip.cards[i],at,clip.back))
+			else:
+				o.loose.append(_turning_over(clip.cards[i],clip.get("rest",at),clip.back,sink+1,true))
 
 
 # j: 0 to 14, one field each. The card turns about its middle. In the hand
@@ -1262,21 +1231,27 @@ func _fetch(o: Dictionary, clip: Dictionary, k: int) -> void:
 	if k<19:
 		o.frame = Vector2i(FRAMES[clip.equip_slot],112)
 	if k-20<SINK.size():
-		o.low = [SINK[k-20] if k>=20 else 174,{}]
+		o.low = [SINK[k-20] if k>=20 else 174,clip.get("told",{}),true]
 	o.under = []
 	for row in 2:
 		o.under.append(_turning_over(clip.equip if row else clip.monster,
-			Vector2i(COLUMNS[clip.equip_slot if row else clip.slot],114 if row else 55),row==1 or clip.monster_back,k-45))
+			Vector2i(COLUMNS[clip.equip_slot if row else clip.slot],114 if row else 55),clip.equip_back if row else clip.monster_back,
+			-1 if clip.get("flying",false) else k-45))
 
 
 const NARROW_DIGITS := [[15,38],[15,38],[16,36],[18,35],[19,33],[21,30],[23,28]]
 
 
-# A card of the back row on its way to the middle.
-func _coming(card: Dictionary, slot: int, j: int, open: bool) -> Array:
-	var c: Array = COMING[j]
-	var share: float = (285.0-(c[0]+c[2])/2.0)/125.0
-	return ["real",_moved(c,roundi((COLUMNS[slot]-259)*(1.0-share)),0),card,128,j<6 and not open]
+# A card of the back row on its way to the middle, or back. It turns over
+# only if it lies differently from how it is shown there.
+func _coming(card: Dictionary, slot: int, j: int, open: bool, shown := true, back := false) -> Array:
+	var lying := Vector2i(COLUMNS[slot],113)
+	var at := _drift(RAISED,lying,j,LEANING.size()) if back else _drift(lying,RAISED,j,LEANING.size())
+	var first: bool = shown if back else open
+	var last: bool = open if back else shown
+	if first==last or j>=LEANING.size():
+		return _shown_at(card,at,not last)
+	return ["real",_moved(LEANING[j],at.x,at.y),card,128,not (first if j<6 else last)]
 
 
 # A magic or trap card is used: back up to the hand view, the card opens
@@ -1291,18 +1266,18 @@ func _use(o: Dictionary, clip: Dictionary, k: int) -> void:
 	o.lifted = [[0,BACK,clip.slot]] if clip.from=="back" else []
 	if clip.from=="back":
 		# The computer does not wait until its card is up.
-		_stand(o,"field",39-t-int(comes),true)
-		low += int(comes)
-		if t<13 and not comes:
-			o.shade = mini(128,32+8*t)
-			o.ground = 32+8*maxi(0,t-1)
+		_stand(o,"field",38-t,true)
+		low += 1
+		if not comes:
+			o.shade = mini(128,40+8*t)
+			o.ground = mini(128,32+8*t)
 	if low<SINK.size():
 		var y: int = SINK[low] if low>=0 else 174
-		o.low = [y,clip.card if hand else {}]
+		o.low = [y,clip.card if clip.from!="cut" else {},not hand]
 		if hand:
 			o.hand = [y-28,clip.index]
 	var place: Vector2i = clip.get("at",RAISED)
-	if comes and k<COMING.size():
+	if comes and k<LEANING.size():
 		o.loose = [_coming(clip.card,clip.slot,k,clip.get("open",false))]
 	elif t<69:
 		o.loose = [_shown_at(clip.card,place,false)]
@@ -1474,7 +1449,7 @@ func pan_back(clip: Dictionary, t: int) -> bool:
 func _material(place: int, marks: bool) -> Vector2i:
 	if place>=0:
 		return super(place,marks)
-	return Vector2i(COLUMNS[-place-1],55) if place>-10 else Vector2i(COLUMNS[-place-11],113)
+	return Vector2i(COLUMNS[-place-1],55) if place>-10 else Vector2i(COLUMNS[-place-11],114)
 
 
 # ---- What a player sees while choosing.
@@ -1520,7 +1495,7 @@ func standing(v: Dictionary) -> Image:
 			o.frame = v.frame
 		"mount":
 			_stand(o,"place",STILL)
-			o.low = [174,{}]
+			o.low = [174,card,true]
 			o.high = [116,v.get("under",{})]
 			o.frame = Vector2i(FRAMES[v.slot],112)
 			o.sight = v.frame
@@ -1551,7 +1526,7 @@ func standing(v: Dictionary) -> Image:
 			o.lifted = [[0,BACK,v.slot]]
 			o.shade = 32
 			o.ground = 32
-			o.low = [174,{}]
+			o.low = [174,card,true]
 			o.loose = [_raised(v,card)]
 			o.turning = v.arrows
 	if v.has("asked"):

@@ -33,7 +33,8 @@ var laid := [{},{}]
 ## Column and row on the screen. Rows: 1 the own cards, 0 the own monsters,
 ## -1 the monsters and -2 the cards of the other player, where a duel begins.
 var cursors: Array[Vector2i] = [Vector2i(0,-2),Vector2i(0,-2)]
-## Per player, the column the cross-hairs were left in.
+## Per player, the column the cross-hairs were left in, whether they chose a
+## target or the monster for an equip card.
 var sights: Array[int] = [0,0]
 var cursor := Vector2i.ZERO
 var heading := Vector2i.ZERO
@@ -341,8 +342,9 @@ func _prepare_chain(field: int) -> bool:
 	for step in merge_steps:
 		step.first = bare(step.first)
 		step.next = bare(step.next)
-		# The cards have turned over before they start to fly.
-		step.covered = false
+		if not _turns_in_flight():
+			# The cards have turned over before they start to fly.
+			step.covered = false
 	if field>=0:
 		merge_order[0] = -int(spaces[mover][field])-1
 	return true
@@ -627,9 +629,21 @@ func _resting(_index_in_hand: int) -> Dictionary:
 	return {}
 
 
+# Whether the cards of a combination turn over on their way. With another
+# player at the table they are shown first.
+func _turns_in_flight() -> bool:
+	return false
+
+
 # How a card of the back row gets to the middle, if it is not there yet.
 func _brought_up(_slot: int) -> Dictionary:
 	return {}
+
+
+# The equip card of the back row that is being used, as the table shows it.
+func _equip() -> Dictionary:
+	var card: Variant = state.players[0].back_row[equipping]
+	return card if card!=null else {}
 
 
 # An equip card from the back row joins its monster like a fusion.
@@ -644,7 +658,10 @@ func _mount(index: int) -> void:
 	merge_steps[0].result = bare(result)
 	merge_order[1] = -cursor.x-1
 	state.lifted = [[0,Table.MONSTERS,cursor.x],[0,Table.BACK,equipping]]
-	var fetch := _scene("fetch",{"slot":cursor.x,"equip_slot":equipping,"monster":monster,"monster_back":item.get("face_down",false),"equip":equip,"under":item.card})
+	var fetch := _scene("fetch",{"slot":cursor.x,"equip_slot":equipping,"monster":monster,"monster_back":item.get("face_down",false),"equip":equip,"told":_equip(),"under":item.card,
+		"equip_back":not _equip().get("laid_open",false),"flying":_turns_in_flight()})
+	merge_steps[0].covered = fetch.flying and fetch.equip_back
+	merge_steps[0].next_covered = fetch.flying and fetch.monster_back
 	if _names_star():
 		choice = 0
 		_run([fetch],_enter.bind("merging"))
@@ -717,7 +734,7 @@ func _view() -> Dictionary:
 		"zone","place","mount":
 			v.frame = Vector2i(_column(),53)
 			v.under = _placed()
-			v.card = result
+			v.card = _equip() if phase=="mount" else _named()
 			v.slot = equipping
 			v.since = int(clock)-aimed
 			v.merge(_resting(selected))
@@ -999,6 +1016,8 @@ func _arrive() -> void:
 	_dirty = true
 	if phase=="table":
 		_show_sides()
+	elif phase=="mount":
+		sights[mover] = cursor.x
 
 
 # The step that ends in an attack on a monster makes no sound of its own.
@@ -1184,7 +1203,7 @@ func _press(button: String) -> void:
 			elif button=="circle":
 				if phase=="mount":
 					# Neither way back from the monsters makes a sound.
-					_run([_scene("descend",{"slot":equipping,"column":cursor.x,"under":_placed()})],func():
+					_run([_scene("descend",{"slot":equipping,"column":cursor.x,"card":_equip(),"under":_placed()})],func():
 						cursor = Vector2i(equipping,1)
 						equipping = -1
 						_enter("table"))
@@ -1324,9 +1343,15 @@ func _seek() -> void:
 			cursor.x = i
 
 
+# Whose name is told while a space is chosen. Of several marked cards it is
+# the one the pointer was left at.
+func _named() -> Dictionary:
+	return state.players[0].hand[selected] if marked.size()>=2 else result
+
+
 func _approach() -> void:
 	_seek()
-	var choose := {"row":"zone" if result_row()==Table.BACK else "place","index":selected,"card":result,"back":not face_up,"marks":marked.duplicate()}
+	var choose := {"row":"zone" if result_row()==Table.BACK else "place","index":selected,"card":_named(),"back":not face_up,"marks":marked.duplicate()}
 	if marked.is_empty():
 		choose.merge(_resting(selected))
 		choose.cues = _chosen()
@@ -1340,7 +1365,7 @@ func _chosen() -> Array:
 
 func _leave() -> void:
 	var row := result_row()
-	_run([_scene("leave",{"row":"zone" if row==Table.BACK else "place","index":selected,"card":result,"back":not face_up,"marks":marked.duplicate()})],func():
+	_run([_scene("leave",{"row":"zone" if row==Table.BACK else "place","index":selected,"card":_named(),"back":not face_up,"marks":marked.duplicate()})],func():
 		cursor = cursors[mover]
 		if marked.is_empty():
 			arrows_at = int(clock)-1
@@ -1356,7 +1381,7 @@ func _place() -> void:
 			_refuse()
 			return
 		_cue("ok")
-		_mount(index)
+		_soon(1,_mount.bind(index))
 		return
 	if result_row()==Table.BACK:
 		var set_down := _legal("set_magic",selected,cursor.x)
@@ -1396,7 +1421,8 @@ func _combine_at(target: int, covered: bool) -> void:
 		card.cover = state.players[0].hand[i]
 		return card)
 	var more := {"slot":cursor.x if target>=0 else -1,"space":cursor.x,"index":selected,"order":order,"cards":cards,"back":covered,
-		"marks":marked.duplicate(),"card":state.players[0].hand[selected] if marked.is_empty() else {},"under":item.get("card",{})}
+		"marks":marked.duplicate(),"card":state.players[0].hand[selected],"under":item.get("card",{}),"flying":_turns_in_flight()}
+	merge_steps[0].next_covered = more.flying and covered
 	if target>=0:
 		more.monster = bare(item.card)
 		more.monster.cover = item.card
@@ -1479,7 +1505,7 @@ func _take_aim() -> void:
 func _aim() -> void:
 	aimed = int(clock)-1
 	var column := sights[mover]
-	_run([_scene("aim",{"slot":raised,"column":column,"card":_monster(raised).card,"other":_monster(4-column,1).get("card",{})})],func():
+	_run([_scene("aim",{"slot":raised,"column":column,"card":_monster(raised).card})],func():
 		cursor = Vector2i(column,0)
 		_enter("target"))
 
@@ -1520,16 +1546,17 @@ func _raise() -> void:
 		equipping = cursor.x
 		_soon(1,func():
 			aimed = int(clock)-1
-			cursor = Vector2i.ZERO
-			_run([_scene("climb",{"slot":equipping,"under":_monster(cursor.x).get("card",{})})],_enter.bind("mount")))
+			cursor = Vector2i(sights[mover],0)
+			_run([_scene("climb",{"slot":equipping,"column":cursor.x,"card":_equip()})],_enter.bind("mount")))
 		return
 	_cue("ok")
 	raised = cursor.x
 	shown = _under_cursor()
 	face_up = true
 	spin = false
-	arrows_at = int(clock)+12
-	_run([_scene("reveal",{"slot":raised,"card":shown,"open":laid[mover].has(raised)})],_enter.bind("raised"))
+	_soon(1,func():
+		arrows_at = int(clock)+14
+		_run([_scene("reveal",{"slot":raised,"card":shown,"open":laid[mover].has(raised)})],_enter.bind("raised")))
 
 
 func _press_raised(button: String) -> void:
@@ -1537,12 +1564,12 @@ func _press_raised(button: String) -> void:
 		"left","right":
 			if spin:
 				return
-			face_up = not face_up
-			backwards = button=="right"
-			spin = true
-			tick = 0
-			elapsed = 0.0
-			_dirty = true
+			_soon(1,func():
+				face_up = not face_up
+				backwards = button=="right"
+				spin = true
+				tick = 0
+				_dirty = true)
 		"circle": _put_back()
 		"cross":
 			if not face_up:
@@ -1559,6 +1586,6 @@ func _press_raised(button: String) -> void:
 
 func _put_back() -> void:
 	_cue("cancel")
-	_run([_scene("unreveal",{"slot":raised,"card":shown,"open":laid[mover].has(raised)})],func():
+	_run([_scene("unreveal",{"slot":raised,"card":shown,"open":laid[mover].has(raised),"shown":face_up})],func():
 		raised = -1
 		_enter("table"))
