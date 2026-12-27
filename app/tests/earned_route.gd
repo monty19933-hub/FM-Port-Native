@@ -144,6 +144,7 @@ func _submit(kind: String, value: String) -> bool:
 				panel.cursor = pos
 				panel._digit(int(value[pos]))
 			panel._accept()
+			panel._process(1)
 			if panel.item.is_empty(): return false
 			panel.selected = 0
 			panel._accept()

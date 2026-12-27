@@ -1,16 +1,21 @@
-# FM Port Native + FM Card Studio 0.12.60 development build
+# FM Port Native + FM Card Studio 0.12.61 development build
 
-New in this build: the game moves like the original. It begins with the two
+New in this build: buttons and scenes answer after the same delay as in the
+original, on the duel table, in the menus, in Trade and on the password page.
+The camera of the table and the turning cards were rebuilt. In LOAD, SAVE,
+Free Duel and Trade only Cross or Square answer a question. `VERIFY_V01261.md`
+in support/docs lists everything. Saves of 0.12.58 to 0.12.61 work in all four.
+
+If you built the Remastered texture pack, run `scripts/build_hd_pack.sh` from the
+source once more with `FM_HD_UPDATE=1`. It redraws the back of the cards, which
+showed seams, and adds what an older pack does not have yet.
+
+Since 0.12.60 the game moves like the original. It begins with the two
 signs and the opening movie (Start skips them). In the story people walk in and
 out, change their expression, blink and speak, and places fade into each other.
 The menus slide, Build Deck, Library, Free Duel, password and the name page were
 rebuilt after the original, and the music was mixed again. Leaving Build Deck
-with forty cards now keeps them without a question. `VERIFY_V01260.md` in
-support/docs lists everything. Saves of 0.12.58 to 0.12.60 work in all three.
-
-If you built the Remastered texture pack, run `scripts/build_hd_pack.sh` from the
-source once more with `FM_HD_UPDATE=1` to add 15 new textures. Without it those
-few pieces look like the original.
+with forty cards now keeps them without a question.
 
 Since 0.12.59 the whole game can be played with a controller. Cross or A
 confirms, Circle or B goes back, and Select opens the profile menu from the

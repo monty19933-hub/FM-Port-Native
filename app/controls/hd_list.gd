@@ -32,6 +32,7 @@ class Capture extends RefCounted:
 	var list: FMHdList
 	var region := Rect2()
 	var id := 0
+	var clear := false
 
 
 static var _memory := {}
@@ -265,11 +266,13 @@ func warp(source: Variant, from: Rect2, corners: PackedVector2Array, tint := Col
 			op.colors.append(ink)
 
 
-static func capture(list: FMHdList, region: Rect2) -> Capture:
+## `clear` keeps what nothing was drawn on transparent instead of black.
+static func capture(list: FMHdList, region: Rect2, clear := false) -> Capture:
 	var out := Capture.new()
 	out.list = list
 	out.region = region
-	var signature := [region]
+	out.clear = clear
+	var signature := [region,clear]
 	for op in list.ops:
 		var source: Variant = op.source
 		signature.append_array([op.kind,op.blend,op.layer,op.to,op.from,op.tint,op.points,op.uvs,op.colors,

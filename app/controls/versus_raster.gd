@@ -220,7 +220,7 @@ func table(index: int, players: Array, lifted := [], rows := [], ground := 128, 
 		for side in 2:
 			turning[side] = FMSpellShow.turned(spell[0],spell[1],side)
 	# The view of the whole table is known exactly.
-	_overview = FMTableCamera.at(713+1024*mover) if index==path("zone")[0] else []
+	_seen_from = FMTableEyes.rows(index)
 	for thing in things:
 		var j: int = turning.get(int(int(thing[0])/15!=mover),0) if thing[1] and int(thing[0])%15<10 else 0
 		if j==16:
@@ -330,24 +330,22 @@ var _players := []
 var spell := []
 
 
-var _overview := []
+# The camera of the picture being drawn.
+var _seen_from := []
 
 
-# A card lying face up is half a pixel further right than one lying face
-# down. That only shows once the camera is near enough.
+# A card lying face up is one unit further right than one lying face down.
+# The recorded corners are those of cards lying face down.
 func _leaning(corners: Variant, thing: Array, height := FMTableCamera.HEIGHT) -> Array:
 	var c := Array(corners)
-	if not _overview.is_empty() and not thing[1]:
-		var place := int(thing[0])%15
-		var order := _order(false,thing[2])
-		var exact := FMTableCamera.card(_overview,int(thing[0])/15,int(place>=10),thing[5],false,thing[2],height)
-		for i in 4:
-			c[2*order[i]] = exact[i].x
-			c[2*order[i]+1] = exact[i].y
+	if thing[1] or _seen_from.is_empty():
 		return c
-	if not thing[1] and not thing[2] and int(thing[0])/15==mover and int(c[2])-int(c[0])>30:
-		for i in 4:
-			c[2*i] = int(c[2*i])+1
+	var place := int(thing[0])%15
+	var order := _order(false,thing[2])
+	var exact := FMTableCamera.card(_seen_from,int(thing[0])/15,int(place>=10),thing[5],false,thing[2],height)
+	for i in 4:
+		c[2*order[i]] = exact[i].x
+		c[2*order[i]+1] = exact[i].y
 	return c
 
 
@@ -447,7 +445,7 @@ func compose(o: Dictionary) -> void:
 		_loose(o.cover)
 	if o.has("sides"):
 		for i in 2:
-			_sprite(ICON,0xb831e0,o.sides.x+58-67*i,o.sides.y-10,128+64*i+16*((int(o.get("arrow",o.get("tick",0)))/8)%4),168,16,16)
+			_sprite(ICON,0xb831e0,o.sides.x+58-67*i,o.sides.y-10,128+64*i+16*mini(int(o.get("arrow",o.get("tick",0)))%36/8,3),168,16,16)
 	if o.has("hud"):
 		_hud(o.players,0,o.get("remaining",0),o.hud[0],o.hud[1])
 	var info: bool = o.has("high") and o.high[0]<240
@@ -558,10 +556,8 @@ func _loose(item: Array) -> void:
 		"flip": _flipping(item[1],item[2],item[3],item[4])
 
 
-# A large card opening like a door. Edges relative to its center at 160.
-const OPENING := [[-15,-8,253,8,40,202],[-28,-7,251,17,40,202],[-39,-5,249,25,39,203],[-49,-2,246,34,38,204],
-	[-59,1,243,41,36,206],[-65,4,239,49,35,208],[-70,8,235,55,33,210],[-72,12,232,62,30,213],
-	[-73,15,228,67,27,216],[-72,19,224,71,24,219]]
+# A large card opening like a door: its angle, 4096 to the full turn.
+const OPENING := [-1024,-928,-832,-736,-640,-544,-448,-352,-256,-160,-64]
 
 
 # A used card grows and fades. It is taken away from the table and added
@@ -796,13 +792,15 @@ static func later(run: Array, fields: int) -> Array:
 
 
 ## Fields in which a scene shows the hand's pointer. Its colours only
-## change while it is visible.
+## change while it is visible. It leaves before the cards do.
+const LETS_GO := 19
+
 static func pointed(clip: Dictionary) -> int:
 	match clip.scene:
-		"choose": return 18+_settling(clip.players)
+		"choose": return (20 if clip.get("marks",[]).is_empty() else 18)+_settling(clip.players)
 		"leave": return (18 if clip.get("marks",[]).is_empty() else 17)+_calm(clip.players)
-		"put","lay": return 21+_calm(clip.before)
-		"gather": return 21+_calm(clip.players)
+		"put","lay": return LETS_GO+_calm(clip.before)
+		"gather": return LETS_GO+_calm(clip.players)
 	return 0
 
 
@@ -817,7 +815,7 @@ static func length_of(clip: Dictionary) -> int:
 		"lay": return 125+_calm(clip.before)+_settling(clip.players)
 		"aim": return 16
 		"unaim": return 17
-		"strike": return LEAD+58
+		"strike": return LEAD+58-_alone(clip)
 		"settle": return 6
 		"down": return 18+_settling(clip.players)
 		"reveal","unreveal": return 12
@@ -1006,6 +1004,8 @@ func moment(clip: Dictionary, k: int) -> Dictionary:
 			o.low = [174,clip.card]
 			o.hand = [146,clip.index]
 			o.loose = [_considered(clip.card,clip.index,k)]
+			if k==0:
+				o.pointer = [clip.index,o.dots]
 		"choose","leave":
 			var index: int = clip.index
 			var marks: Array = clip.get("marks",[])
@@ -1022,13 +1022,17 @@ func moment(clip: Dictionary, k: int) -> Dictionary:
 			var point: Array = DOWN[mini(k,12)]
 			if clip.scene=="choose":
 				o.high = [CLIMB[b]]
-				if k>=wait:
-					o.pointer = [index,o.dots-(wait if clip.has("dots") else 0)]
+				# The pointer comes back a field before the camera moves. The
+				# computer's was still there when it took the card.
+				if not marks.is_empty() or k==0 and clip.has("rest"):
+					o.pointer = [index,o.dots]
+				elif k>=wait-1:
+					o.pointer = [index,o.dots-wait+2]
 			else:
 				o.high = [DROP[k] if k<DROP.size() else 240]
 				var up := k-18-calm
 				point = LIFT[clampi(up,0,13)]
-				if up<0 or not marks.is_empty():
+				if up<1 or not marks.is_empty():
 					o.pointer = [index,o.dots]
 			if marks.is_empty():
 				o.loose = [_considered(clip.card,index,k) if clip.has("rest") else _shown_at(clip.card,_along(index,point),clip.back)]
@@ -1051,7 +1055,7 @@ func moment(clip: Dictionary, k: int) -> Dictionary:
 				var y: int = SINK[sink] if sink>=0 else 174
 				o.low = [y,clip.card]
 				o.hand = [y-28,index if marks.is_empty() else CHAIN,o.players[0].hand.size(),[],marks]
-				if sink<0:
+				if k<LETS_GO+calm:
 					o.pointer = [index,o.dots]
 			if marks.is_empty():
 				var at := _along(index,FLY[mini(fly,14)]) if fly>=0 else Vector2i(14+60*index,146)
@@ -1126,27 +1130,41 @@ func moment(clip: Dictionary, k: int) -> Dictionary:
 			_around(o,clip,k)
 		"opening":
 			_open(o,clip,k)
+	# A player's pointer is there a field before the hand can be used.
+	if clip.scene in ["around","opening"] and k==length_of(clip)-1 and not (single and mover==1):
+		o.pointer = [0,0]
 	return o
+
+
+# With no other card on the table than the two that fight, the camera has
+# nothing to wait for and starts two fields sooner. The strips do not.
+static func _alone(clip: Dictionary) -> int:
+	var others := -1-int(int(clip.target)>=0)
+	for player in clip.players:
+		others += player.get("field",[]).size()
+		others += player.get("back_row",[]).filter(func(card): return card!=null).size()
+	return 0 if others>0 else 2
 
 
 # Both cards leave the table and meet as the camera goes back up.
 func _charge(o: Dictionary, clip: Dictionary, tick: int) -> void:
 	var k := tick-LEAD
+	var c := k+(_alone(clip) if clip.scene=="strike" else 0)
 	var lifted := [[0,MONSTERS,clip.slot]]
 	if clip.target>=0:
 		lifted.append([1,MONSTERS,clip.target])
 	o.lifted = lifted
-	o.view = path("aim")[16] if k<24 else path("strike")[mini(k-23,16)]
-	var door := k-50
+	o.view = path("aim")[16] if c<24 else path("strike")[mini(c-23,16)]
+	var door := c-50
 	if clip.scene=="trap":
 		door = k-ANSWER
 		if k>=SPRUNG:
 			o.view = path("trap")[FMSpellShow.trip(k-SPRUNG)]
 			o.spell = [clip.show,k-SPRUNG]
 			o.lifted = lifted+FMSpellShow.lifted(clip.show,k-SPRUNG)
-	if k<23:
+	if c<23:
 		o.rows = REST.target
-		_let_turn(o,39-k,true)
+		_let_turn(o,39-c,true)
 	if k<6:
 		o.hud = [HUD_OUT[k+4],HUD_OUT[k+3]]
 	else:
@@ -1163,13 +1181,13 @@ func _charge(o: Dictionary, clip: Dictionary, tick: int) -> void:
 	for side in 2:
 		var card: Dictionary = both[side]
 		if door>=0 and not clip.shown[side].is_empty():
-			o.loose.append(["big",clip.shown[side],80+160*side,DOOR[door] if door<8 else []])
+			o.loose.append(["big",clip.shown[side],80+160*side,DOOR[door] if door<8 else 0])
 			continue
 		if card.is_empty():
 			continue
 		var back: bool = clip.backs[side]
 		var goal := 56+160*side
-		if k<41:
+		if c<41:
 			var p: Array = [ATTACKER,DEFENDER][side][mini(k,21)] if k>=0 else STIRS[side][tick]
 			var from := 259 if side==0 else 8
 			var start: int = COLUMNS[clip.slot if side==0 else clip.column]
@@ -1181,9 +1199,9 @@ func _charge(o: Dictionary, clip: Dictionary, tick: int) -> void:
 				o.under.append(["turned",_moved(RISING[k] if k>=0 else STIRS_RISING[tick],x-int(p[0]),0),card,back])
 			else:
 				o.under.append(_shown_at(card,Vector2i(x,p[1]),back))
-		elif k<48:
-			var w: Array = NARROW_DIGITS[k-41]
-			o.loose.append(["real",_moved(NARROW[k-41],goal,92),card,128,back,
+		elif c<48:
+			var w: Array = NARROW_DIGITS[c-41]
+			o.loose.append(["real",_moved(NARROW[c-41],goal,92),card,128,back,
 				[[goal+w[0],107,goal+26,106,goal+w[0],122,goal+26,123],[goal+26,106,goal+w[1],106,goal+26,123,goal+w[1],123]]])
 
 
@@ -1199,7 +1217,7 @@ func _gather(o: Dictionary, clip: Dictionary, k: int) -> void:
 	if k==0:
 		o.frame = Vector2i(FRAMES[clip.space],53)
 	var sink := k-21-calm
-	if sink<0:
+	if k<LETS_GO+calm:
 		o.pointer = [clip.index,o.dots]
 	o.loose = []
 	if clip.slot>=0:
@@ -1286,12 +1304,12 @@ func _use(o: Dictionary, clip: Dictionary, k: int) -> void:
 	var place: Vector2i = clip.get("at",RAISED)
 	if comes and k<COMING.size():
 		o.loose = [_coming(clip.card,clip.slot,k,clip.get("open",false))]
-	elif t<68:
+	elif t<69:
 		o.loose = [_shown_at(clip.card,place,false)]
 	elif t<79:
 		o.loose = [["real",_moved(SHRINK[t-68],place.x,place.y),clip.card,128,false]]
 	elif t<FADES-1+linger:
-		o.loose = [["big",clip.shown,160,OPENING[t-79] if t<89 else []]]
+		o.loose = [["big",clip.shown,160,OPENING[t-79] if t<90 else 0]]
 	elif t<FADES+31+linger:
 		o.fading = [clip.shown,t-FADES+1-linger,show]
 	var s := t-FADES-linger
@@ -1318,7 +1336,7 @@ const FADES := 124
 const LATE := 5
 ## The first new card comes, counted from then on. The next ones follow
 ## every eight fields.
-const DEALS := 94
+const DEALS := 93
 
 
 func _around(o: Dictionary, clip: Dictionary, k: int) -> void:
@@ -1484,6 +1502,8 @@ func standing(v: Dictionary) -> Image:
 			if v.phase=="lift" or v.phase=="lower":
 				var way: Array = LIFT if v.phase=="lift" else DOWN
 				o.loose = [_shown_at(card,_along(index,way[clampi(v.age,0,way.size()-1)]),false)]
+				if v.phase=="lower" and v.age==12:
+					o.pointer = [index,v.get("dots",0)+1]
 			else:
 				o.loose = [_raised(v,card)]
 			if v.arrows>=0:

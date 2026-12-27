@@ -69,18 +69,28 @@ These corrections came from it and apply to both modes:
 - The color of the words GUARDIAN STAR over a target.
 - After the last blow the panels are lit at once and slide away while the
   table appears.
+- The camera (since 0.12.61). `table_eyes.gd` holds 226 positions as whole
+  numbers, solved from the recorded corners of the squares. The game's own
+  code turns them into 54,240 corners, and every one agrees. Face-up cards no
+  longer sit half a pixel off in flight.
+- Large cards turn in space, in small pieces like the original's, instead of
+  being stretched between two edges (since 0.12.61).
+- A button takes effect some fields after it is pressed, by an amount that
+  depends on the button and the page (since 0.12.61).
+- The pointer under the hand begins its eight pictures anew with every turn
+  and goes on where it stopped when a card is taken. It appears one field
+  before a player's hand is ready and leaves two fields before the cards sink
+  (since 0.12.61).
 
 ## Known differences
 
 - Random sparks and rays use this engine's own stream, so single points of
   light sit elsewhere.
 - Waiting for the disc is shorter. An attack starts up to 17 fields sooner.
-- During some camera flights a face-up card sits half a pixel off. A large
-  spell card turns up to two pixels wider or narrower for ten fields.
-- The pointer over the computer's hand blinks one field off.
-- Not compared: equipping from the back row, a computer that replaces its
-  own monster on a full field, and cards that turn over in the far row
-  while the camera is near.
+- The light of a combination takes a random direction in the original. The
+  port always plays the one that was recorded.
+- Not compared: a computer that replaces its own monster on a full field,
+  and cards that turn over in the far row while the camera is near.
 
 ## Tests
 

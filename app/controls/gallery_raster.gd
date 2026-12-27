@@ -33,14 +33,13 @@ const TAIL := [[0,0,48,128,16,128,0],[0,128,64,128,16,48,0],[144,0,80,128,8,128,
 	[16,24,0,0,128,48,1],[16,96,0,48,128,48,1]]
 const DULL := 0xb61080
 ## A letter needs so many fields to its place.
-const RISEN := 15
 const STRIP := [[0,198,192,128,64,40],[64,198,192,168,64,40],[128,198,128,216,128,40],
 	[256,198,0,232,64,24],[288,222,80,224,32,16],[256,222,64,240,32,16]]
 ## The card stands twenty lines higher than on the deck's page.
 const PLACE := Vector2i(2,4)
 const CENTER := Vector2i(72,102)
 const DISTANCE := 300
-const FRONT := [[0,0,0,0,128,128],[128,0,128,0,16,128],[0,128,0,128,128,64],[128,128,160,0,16,72],
+const FRONT := [[0,128,0,128,128,64],[128,0,128,0,16,128],[128,128,160,0,16,72],[0,0,0,0,128,128],
 	[0,192,192,16,64,8],[64,192,192,24,64,8]]
 const RAISED := 20
 const Lines := preload("res://controls/gallery_lines.gd")
@@ -213,7 +212,11 @@ func _facet(page: int, clut: int, place: Rect2i, uv: Vector2i, p8: bool, dark: b
 			var near := Vector2i(i|1,j|1) if parts>1 else Vector2i(1,1)
 			var far := Vector2i(2*i+1,2*j+1)-near
 			var t := [clut]
-			for k in [far,Vector2i(near.x,far.y),Vector2i(far.x,near.y),near]:
+			var ways := [Vector2i(near.x,far.y),Vector2i(far.x,near.y)]
+			# Every other square begins with its upright side.
+			if (i+j)&1:
+				ways.reverse()
+			for k in [far,ways[0],ways[1],near]:
 				var p := corner(Vector2i(xs[k.x],ys[k.y]),angle,roll,scale,center)
 				t.append_array([int(p.x),int(p.y),us[k.x],vs[k.y],128])
 			_triangle(t,1,6,11)
@@ -230,30 +233,11 @@ func outline(points: Array, level: int) -> void:
 		Lines.line(self,points[i],points[(i+1)&3],level<<16,level<<16)
 
 
-## One character on its way in: a bright streak that shrinks to its place.
-func rise(page: int, clut: int, u: int, v: int, w: int, h: int, x: int, y: int, age: int) -> void:
-	if age>=RISEN:
-		_sprite(page,clut,x,y,u,v,w,h)
-		return
-	x += shift.x
-	y += shift.y
-	var right := x+38-2*age+w-8
-	var a := mini(128,16+age*16)
-	var b := maxi(0,age*16-112)
-	var last := mini(255,u+w)
-	var t := [0xb60a00,x,y+7-age/2,u,v,a,right,y,last,v,b,x,y+h,u,v+h,a,right,y+h,last,v+h,b]
-	surface = wa
-	surface_base = page
-	for pass_id in 2:
-		subtract_texture = pass_id==0
-		additive = pass_id==1
-		_triangle(t,1,6,11)
-		_triangle(t,6,11,16)
-		t[0] = clut
-	surface = PackedByteArray()
-	surface_base = -1
-	subtract_texture = false
-	additive = false
+func rise(page: int, clut: int, u: int, v: int, w: int, h: int, x: int, y: int, age: int, empty := 0) -> void:
+	if age<RISEN:
+		x += shift.x
+		y += shift.y
+	super(page,clut,u,v,w,h,x,y,age,empty)
 
 
 ## The characters of the text panel in the order in which they appear:

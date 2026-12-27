@@ -128,17 +128,19 @@ static func _shared() -> void:
 
 
 ## Returns the textures, which must outlive the submitted commands.
-static func paint(root: RID, items: Array[RID], record: FMHdList, viewport: RID) -> Array:
+static func paint(root: RID, items: Array[RID], record: FMHdList, viewport: RID, clear := false) -> Array:
 	_shared()
 	var keep := []
 	var used := 0
 	var current := -1
 	var item := RID()
 	# Every frame starts from black, not from the picture underneath.
+	# A clear capture starts from nothing.
 	var base := FMHdList.Op.new()
 	base.to = FMHdList.SCREEN
 	base.tint = Color(0,0,0,1)
-	for op: FMHdList.Op in [base]+record.ops:
+	var start := [] if clear else [base]
+	for op: FMHdList.Op in start+record.ops:
 		var style := 0
 		if op.kind==FMHdList.Kind.LENS:
 			style = 3
@@ -223,7 +225,7 @@ static func _captured(source: FMHdList.Capture, viewport: RID) -> RID:
 	made.view = RenderingServer.viewport_create()
 	RenderingServer.viewport_set_size(made.view,pixels.x,pixels.y)
 	RenderingServer.viewport_set_disable_3d(made.view,true)
-	RenderingServer.viewport_set_transparent_background(made.view,false)
+	RenderingServer.viewport_set_transparent_background(made.view,source.clear)
 	if viewport.is_valid():
 		RenderingServer.viewport_set_parent_viewport(made.view,viewport)
 	made.canvas = RenderingServer.canvas_create()
@@ -231,7 +233,7 @@ static func _captured(source: FMHdList.Capture, viewport: RID) -> RID:
 	made.root = RenderingServer.canvas_item_create()
 	RenderingServer.canvas_item_set_parent(made.root,made.canvas)
 	RenderingServer.canvas_item_set_transform(made.root,Transform2D(0,Vector2.ONE*CAPTURE_SCALE,0,-source.region.position*CAPTURE_SCALE))
-	made.keep = paint(made.root,made.items,source.list,viewport)
+	made.keep = paint(made.root,made.items,source.list,viewport,source.clear)
 	RenderingServer.viewport_set_active(made.view,true)
 	RenderingServer.viewport_set_clear_mode(made.view,RenderingServer.VIEWPORT_CLEAR_ALWAYS)
 	RenderingServer.viewport_set_update_mode(made.view,RenderingServer.VIEWPORT_UPDATE_ONCE)

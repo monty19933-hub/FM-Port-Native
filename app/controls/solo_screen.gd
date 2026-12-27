@@ -15,7 +15,7 @@ const READS := 8
 const NEXT := 6
 const SURE := 2
 ## A card it uses stays up a little longer than a player's.
-const SHOWS := 19
+const SHOWS := 20
 ## From the arrival on a monster until it attacks, and until the first step of
 ## the cross-hairs.
 const STRIKES := 4
@@ -310,7 +310,8 @@ func _plan_hand(cards: Array[int]) -> void:
 		if cards.size()>1:
 			keys.append([wait,"up"])
 			wait = NEXT
-	keys.append([SURE if cards.size()>1 else wait,"cross"])
+	# A single card is taken a field after it could have moved on.
+	keys.append([SURE if cards.size()>1 else wait+1,"cross"])
 
 
 func _plan_place(goal: int) -> void:
@@ -481,7 +482,7 @@ func _held_up(index: int) -> Dictionary:
 func _brought_up(slot: int) -> Dictionary:
 	if mover!=COMPUTER:
 		return {}
-	return {"card":state.players[0].back_row[slot],"open":laid[mover].has(slot),"comes":true,"skip":-1}
+	return {"card":state.players[0].back_row[slot],"open":laid[mover].has(slot),"comes":true,"skip":0}
 
 
 # Nobody turns the card over before it is used.
@@ -692,8 +693,12 @@ func _leads(_winner: int) -> int:
 	return PERSON
 
 
+func _by_hand() -> bool:
+	return mover!=COMPUTER or not _done.is_valid()
+
+
 func _ask(id: String) -> void:
-	if mover!=COMPUTER or not _done.is_valid():
+	if _by_hand():
 		super(id)
 		return
 	var move: Dictionary = moves[at]

@@ -259,12 +259,15 @@ func menus() -> void:
 		await sample("menu-deck%d"%int(chest),deck.image())
 	var password := preload("res://controls/password_screen.gd").new()
 	password.configure(cache,catalog,{"star_chips":120})
-	await sample("menu-password",password.raster.image())
-	password.item = catalog[34]
-	password.sheet.clear()
+	# The card back is in the moving group: Remastered shows its pieces whole,
+	# where the original leaves out a texel at each join.
+	password._turn(catalog[34],0)
+	for i in 30:
+		password._advance()
 	password._render()
 	await sample("menu-password-card",password.raster.image())
 	password.free()
+	FMCardTurn.finish()
 	var grid := preload("res://controls/free_duel_grid.gd").new()
 	var rivals := []
 	for i in range(1,40):
@@ -444,7 +447,19 @@ func moving() -> void:
 	password._process(0.09)
 	quietly(password._render)
 	await sample("page-password",password.raster.image())
+	password._turn(catalog[34],0)
+	for i in 50:
+		password._advance()
+		if i in [4,11]:
+			quietly(password._render)
+			await sample("page-password-turn%d"%i,password.raster.image())
+	password._turn({},0)
+	for i in 34:
+		password._advance()
+	quietly(password._render)
+	await sample("page-password-text",password.raster.image())
 	password.free()
+	FMCardTurn.finish()
 	var grid := preload("res://controls/free_duel_grid.gd").new()
 	var rivals := []
 	for i in range(1,40):

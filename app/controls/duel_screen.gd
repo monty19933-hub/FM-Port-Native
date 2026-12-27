@@ -34,7 +34,7 @@ var merge_steps: Array[Dictionary] = []
 var merge_duration := 0
 var merge_order: Array[int] = []
 ## The field of a summon in which the card has flown out of the hand view.
-const RISEN := 19
+const RISEN := 20
 var magic_slot := -1
 var selected_zone := 0
 var initial_face_up := false
@@ -836,11 +836,11 @@ func _refresh() -> void:
 		elif clip.kind=="summon":
 			img = raster.summon(state,clip.card,clip.slot,tick,clip.back)
 		else:
-			if tick==0:
+			if tick==_first_field():
 				raster.terrain = clampi(int(state.get("terrain",0)),0,6)
 				img = raster.clash(clip,tick)
 				entrance_queue = EntranceQueue.new()
-				entrance_queue.begin_battle(raster,clip)
+				entrance_queue.begin_battle(raster,clip,tick)
 			elif entrance_queue and not entrance_queue.threads.is_empty():
 				img = _queued(tick)
 			else:

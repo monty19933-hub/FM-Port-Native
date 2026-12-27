@@ -125,6 +125,10 @@ func profile_flow(path: String) -> void:
 	app.retail_main_menu.move_selection(3)
 	app._on_profile_action("password")
 	var panel = app.find_child("PasswordFramebuffer",true,false)
+	# The moment of the recorded picture.
+	for i in 66:
+		panel._process(1.0/FMRetailTitleScreen.PRESENTATION_FRAME_RATE)
+	check(int(panel.elapsed)==66,"Password clock %f"%panel.elapsed)
 	check(frame_sha(panel.raster.pixels)=="85881e27b21725f6180f72d922bc3c6be243210235ef82cb11311936e3112e5b","Password entry")
 	panel.closed.emit()
 	var progress: Dictionary = app.bridge.autoplay_campaign(app.cache_dir,path)
@@ -134,10 +138,12 @@ func profile_flow(path: String) -> void:
 	panel = app.find_child("PasswordFramebuffer",true,false)
 	panel.digits = "32274490"
 	panel._accept()
-	panel._render()
+	panel._process(1)
+	check(panel.page==panel.Page.OFFER,"The card is not on offer")
 	await capture("exchange")
 	panel._accept()
-	panel._process(4)
+	panel._process(2)
+	check(panel.page==panel.Page.ASK and panel.item.is_empty(),"The page does not return")
 	check(panel.balance==int(progress.star_chips)-10 and panel.owned==["retail:0024"],"Exchange")
 	var after := FileAccess.get_sha256(path)
 	check(not app.bridge.exchange(app.cache_dir,path,int(progress.revision),"08131171").ok,"Stale exchange")

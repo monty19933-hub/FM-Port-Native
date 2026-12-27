@@ -66,9 +66,11 @@ func begin_ritual(wa: PackedByteArray, view: Dictionary, card: Dictionary, monst
 			threads.append(thread)
 
 
-func begin_battle(source: FMBattleRaster, clip: Dictionary) -> void:
+func begin_battle(source: FMBattleRaster, clip: Dictionary, shown := 0) -> void:
 	# The main thread has already opened the immutable projection and
-	# rendered frame zero, including the shared camera and card faces.
+	# rendered the first frame, including the shared camera and card faces.
+	first_needed = shown+1
+	next_frame = first_needed
 	battle = clip.duplicate(true)
 	FMBattleRaster.IMPACT._load_motion()
 	FMBattleRaster.IMPACT._load_return()
@@ -82,10 +84,8 @@ func begin_battle(source: FMBattleRaster, clip: Dictionary) -> void:
 
 ## Cards that combine, from the field after `shown` on.
 func begin_merge(source: FMBattleRaster, clip: Dictionary, shown: int) -> void:
-	first_needed = shown+1
-	next_frame = first_needed
 	limited = true
-	begin_battle(source,clip)
+	begin_battle(source,clip,shown)
 
 
 func _render(lane: int) -> void:

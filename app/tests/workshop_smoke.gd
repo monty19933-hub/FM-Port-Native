@@ -148,7 +148,10 @@ func _run() -> void:
 	hands.press("cross")
 	check(table.phase=="place","Multi-card zone missing")
 	table.handle(0,"cross",true)
-	# The cards come together before they combine.
+	# The table answers a field later. Then the cards come together before
+	# they combine.
+	while table._held>0:
+		table._process(1.0/60)
 	table.skip()
 	check(table.phase=="merging" and table.merge_steps.size()==2,"Cards don't combine")
 	check(table.merge_steps[0].result.id==recipe.result_card_id,"Intermediate custom fusion missing")
@@ -190,7 +193,10 @@ func _run() -> void:
 	hands.press("cross")
 	hands.to_column(int(table.spaces[0][0]))
 	table.handle(0,"cross",true)
-	# The cards come together before they combine.
+	# The table answers a field later. Then the cards come together before
+	# they combine.
+	while table._held>0:
+		table._process(1.0/60)
 	table.skip()
 	check(table.phase=="merging" and table.result.id==recipe.result_card_id,"Occupied zone ignored recipe")
 	for tick in 100:

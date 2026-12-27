@@ -400,7 +400,9 @@ func insert(file: String, profile := true) -> void:
 	await pad(JOY_BUTTON_START)
 	check(find("SaveBox")!=null,"LOAD does not ask")
 	await pad(JOY_BUTTON_START)
-	await pad(JOY_BUTTON_A)
+	var box := find("SaveBox") as FMSaveBox
+	check(box==null or box.step==FMSaveBox.Step.ASK,"START answers the question")
+	await pad(JOY_BUTTON_A,2)
 	check(not profile or menu()!=null and menu().profile,"LOAD does not open the profile")
 
 

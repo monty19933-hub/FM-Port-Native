@@ -10,6 +10,8 @@ const LIMIT := 10
 const ROWS := 7
 const SLIDE := 32
 const REPEAT := [22,4]
+## Steps in which the page stays as it is before something moves.
+const PAUSE := {Phase.HELP_OUT:1,Phase.CARD:1,Phase.CARD_OUT:2,Phase.FADE_OUT:1}
 enum Phase { FADE_IN, HELP, HELP_OUT, PICK, CARD, CARD_OUT, ASK, BUSY, FADE_OUT, OVER }
 enum Work { NONE, ACCESS, TRADING, RESULT }
 
@@ -30,6 +32,8 @@ class Seat extends RefCounted:
 var raster: FMDuelRaster = Raster.new()
 var display := TextureRect.new()
 var box := FMCardBox.new()
+## Both players after a trade. The lists change once the box is gone.
+var traded := []
 var pads := FMTwoPads.new()
 var sound: FMDiscAudio
 var sides: Array[Seat] = [Seat.new(),Seat.new()]
@@ -52,6 +56,8 @@ func configure(cache: String, saves: Array, cards: Array, lookup: Callable, comm
 	if not raster.open(cache) or not box.open(cache):
 		return false
 	name = "TradeScreen"
+	# One picture of the arrow lasts five steps of this page.
+	box.blink = 5
 	color = Color.BLACK
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	trade = commit
@@ -155,7 +161,8 @@ func _cue(id: String) -> void:
 
 func _enter(next: Phase) -> void:
 	phase = next
-	tick = 0
+	# Fades count fields, not steps.
+	tick = -int(PAUSE.get(next,0))*(2 if next==Phase.FADE_OUT else 1)
 
 
 func _process(delta: float) -> void:
@@ -170,12 +177,11 @@ func advance() -> void:
 	if phase==Phase.OVER:
 		return
 	fields += 1
-	box.tick()
 	if phase in [Phase.FADE_IN,Phase.FADE_OUT]:
 		tick += 1
 		if fields%2==0:
 			_pulse()
-		_draw_page()
+			_draw_page()
 		if tick>=FMPageFade.FIELDS:
 			if phase==Phase.FADE_IN:
 				_enter(Phase.HELP)
@@ -184,7 +190,8 @@ func advance() -> void:
 				closed.emit()
 		return
 	if phase==Phase.BUSY:
-		_work()
+		if fields%2==0:
+			_work()
 		return
 	for player in held:
 		for button in held[player]:
@@ -221,14 +228,22 @@ func _pulse() -> void:
 			side.fading = true
 
 
+# The box moves with the steps of this page.
 func _work() -> void:
-	tick += 1
+	if work==Work.ACCESS and box.lines.is_empty() and box.move==FMCardBox.Move.FALLING:
+		_draw_page()
+	box.tick()
+	tick += 2
 	if box.moving():
 		tick = 0
 		return
 	match work:
 		Work.ACCESS:
-			if tick>=FMCardLoader.MESSAGE:
+			if box.lines.is_empty():
+				if tick>=6:
+					box.say(FMCardBox.ACCESS)
+					tick = 0
+			elif tick>=FMCardLoader.MESSAGE:
 				work = Work.TRADING
 				box.say(FMCardBox.TRADING)
 				tick = 0
@@ -236,19 +251,20 @@ func _work() -> void:
 			if tick>=FMCardLoader.MESSAGE:
 				var answer: Dictionary = trade.call(sides[0].picks.duplicate(),sides[1].picks.duplicate())
 				if answer.get("ok",false):
-					_load(answer.players)
+					traded = answer.players
 					box.say(FMCardBox.message("TRADE COMPLETE!"),true)
-					_cue("confirm")
 				else:
 					box.say(FMCardBox.message("TRADE FAILED!"),true)
 					_cue("error")
-					for side in sides:
-						side.settled = false
 				work = Work.RESULT
-				_draw_page()
 		Work.RESULT:
 			if box.move==FMCardBox.Move.GONE:
 				work = Work.NONE
+				for side in sides:
+					side.settled = false
+				if not traded.is_empty():
+					_load(traded)
+					traded = []
 				_enter(Phase.PICK)
 
 
@@ -283,7 +299,7 @@ func press(player: int, button: String) -> void:
 	var other := sides[1-player]
 	match phase:
 		Phase.HELP:
-			if button in ["cross","square"]:
+			if button in ["cross","circle","square"]:
 				_cue("flip")
 				_enter(Phase.HELP_OUT)
 		Phase.CARD:
@@ -307,8 +323,7 @@ func press(player: int, button: String) -> void:
 						0:
 							work = Work.ACCESS
 							_enter(Phase.BUSY)
-							_draw_page()
-							box.enter(FMCardBox.ACCESS)
+							box.enter([],false,3)
 						1:
 							sides[0].settled = false
 							sides[1].settled = false
@@ -316,9 +331,9 @@ func press(player: int, button: String) -> void:
 						2:
 							_enter(Phase.FADE_OUT)
 		Phase.BUSY:
-			if work==Work.RESULT and box.move==FMCardBox.Move.STILL and button in ["cross","circle"]:
-				_cue("ok")
-				box.exit()
+			if work==Work.RESULT and player==0 and box.move==FMCardBox.Move.STILL and button in ["cross","square"]:
+				_cue("flip")
+				box.exit(1)
 
 
 func _choose(side: Seat, other: Seat, button: String) -> void:
@@ -392,9 +407,9 @@ func _draw_page() -> void:
 			raster.settled(player,phase==Phase.PICK)
 	match phase:
 		Phase.FADE_IN, Phase.HELP: raster.instructions(0)
-		Phase.HELP_OUT: raster.instructions(240-floori(240*cos(mini(tick,SLIDE)*PI/64)))
-		Phase.CARD: FMCardTurn.opening(raster,shown,tick)
-		Phase.CARD_OUT: FMCardTurn.closing(raster,shown,tick)
+		Phase.HELP_OUT: raster.instructions(240-floori(240*cos(clampi(tick,0,SLIDE)*PI/64)))
+		Phase.CARD: FMCardTurn.opening(raster,shown,maxi(tick,0))
+		Phase.CARD_OUT: FMCardTurn.closing(raster,shown,maxi(tick,0))
 		Phase.ASK: raster.question(option)
 	if phase in [Phase.FADE_IN,Phase.FADE_OUT]:
 		FMPageFade.apply(raster,tick,phase==Phase.FADE_OUT)

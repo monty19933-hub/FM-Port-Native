@@ -69,12 +69,15 @@ func _failed(slot: int) -> void:
 		main._set_retail_main_menu_notice("THIS SAVE CANNOT BE USED. PRESS F8 FOR BOTH SAVES.")
 
 
+# The rows slide out and the menu goes dark before the next page appears.
+# Until then the loader keeps the buttons away from both.
 func _loaded(saves: Array) -> void:
-	_close_loader()
-	if mode=="trade":
-		_open_trade(saves)
-	else:
-		_open_rules(saves)
+	main.retail_main_menu.depart(func():
+		_close_loader()
+		if mode=="trade":
+			_open_trade(saves)
+		else:
+			_open_rules(saves),true)
 
 
 func _open_trade(saves: Array) -> void:

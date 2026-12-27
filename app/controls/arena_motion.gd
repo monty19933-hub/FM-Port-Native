@@ -74,7 +74,11 @@ static func _grid(rate: Array, rising: bool) -> Dictionary:
 	return levels
 
 
+# The lanes of a battle share this path.
+static var _guard := Mutex.new()
+
 func _dim(index: int) -> int:
+	_guard.lock()
 	if _dims.is_empty():
 		if _grids.is_empty():
 			var grids := []
@@ -117,7 +121,9 @@ func _dim(index: int) -> int:
 					dims[i] = 0 if level>=LIT else grid.get(level,32*(LIT-level))
 			first = maxi(last,first+1)
 		_dims = dims
-	return _dims[clampi(index,0,_dims.size()-1)]
+	var level := _dims[clampi(index,0,_dims.size()-1)]
+	_guard.unlock()
+	return level
 
 
 const TABLE := {

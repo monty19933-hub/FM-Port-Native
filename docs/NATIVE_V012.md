@@ -1,9 +1,11 @@
-# Native 0.12.60 • The way the original moves
+# Native 0.12.61 • When the original answers
 
 This is a playable development milestone, not a retail parity certification.
 Keep the whole application folder together. The game and Studio run natively
 from the same verified private USA import. Neither requires an emulator.
 
+See [0.12.61 checks](VERIFY_V01261.md) for the timing of buttons and scenes,
+the turning cards and the password page.
 See [0.12.60 checks](VERIFY_V01260.md) for the opening, the movement of the
 story and the menus, and the new mix of the music.
 See [0.12.59 checks](VERIFY_V01259.md) for [controllers](CONTROLLER.md).

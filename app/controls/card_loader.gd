@@ -3,13 +3,15 @@ extends Control
 
 ## Main menu, before 2P DUEL and TRADE: asks both players to insert their
 ## memory cards, then loads one save after the other. The port reads files
-## at once, so each message only stays long enough to read it.
+## at once, so each message only stays long enough to read it. Only the first
+## player's buttons count here.
+## Both saves are read and the box is gone.
 signal loaded(saves: Array)
 signal cancelled
 ## The box said why this slot could not be used and was dismissed.
 signal failed(slot: int)
 const MESSAGE := 40
-enum Step { ASK, ACCESS, LOADING, REFUSED, LEAVE, FADE, OVER }
+enum Step { ASK, ACCESS, LOADING, REFUSED, LEAVE, LOADED, OVER }
 
 var box := FMCardBox.new()
 var pads := FMTwoPads.new()
@@ -24,7 +26,6 @@ var check: Callable
 var after := ""
 var clock := 0.0
 var fields := 0
-var bands: Array[ColorRect] = []
 
 
 func configure(cache: String, reader: Callable, checker: Callable) -> bool:
@@ -41,20 +42,7 @@ func configure(cache: String, reader: Callable, checker: Callable) -> bool:
 	aspect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(aspect)
 	aspect.add_child(box)
-	var dark := CanvasItemMaterial.new()
-	dark.blend_mode = CanvasItemMaterial.BLEND_MODE_SUB
-	for band in 30:
-		var strip := ColorRect.new()
-		strip.material = dark
-		strip.color = Color.BLACK
-		strip.anchor_right = 1
-		strip.anchor_top = band/30.0
-		strip.anchor_bottom = (band+1)/30.0
-		strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		strip.hide()
-		add_child(strip)
-		bands.append(strip)
-	box.enter(FMCardBox.BEGIN)
+	box.enter(FMCardBox.BEGIN,false,1)
 	return true
 
 
@@ -74,11 +62,12 @@ func advance() -> void:
 	match step:
 		Step.ACCESS:
 			if box.move==FMCardBox.Move.GONE:
-				box.enter([])
+				box.enter([],false,slot)
 				fields = 0
 			elif box.lines.is_empty():
-				box.say(FMCardBox.ACCESS)
-				fields = 0
+				if fields>=3:
+					box.say(FMCardBox.ACCESS)
+					fields = 0
 			elif fields>=MESSAGE:
 				step = Step.LOADING
 				box.say(FMCardBox.loading(slot))
@@ -92,6 +81,7 @@ func advance() -> void:
 				return
 			saves.append(answer.state)
 			if slot==1:
+				box.say(FMCardBox.message("LOAD COMPLETE!"))
 				slot = 2
 				step = Step.ACCESS
 				box.exit()
@@ -102,29 +92,18 @@ func advance() -> void:
 				_refuse(problem)
 				return
 			box.say(FMCardBox.message("LOAD COMPLETE!"))
-			_leave("loaded")
-		Step.FADE:
-			_darken()
+			_leave("loaded",0)
+		Step.LOADED:
+			step = Step.OVER
+			loaded.emit(saves)
 		Step.LEAVE:
 			if after=="loaded":
-				step = Step.FADE
-				fields = 0
+				step = Step.LOADED
 				return
 			step = Step.OVER
 			match after:
 				"cancelled": cancelled.emit()
 				"failed": failed.emit(slot)
-
-
-# The menu goes dark before the next page appears.
-func _darken() -> void:
-	for band in 30:
-		var level := FMPageFade.level(band,fields,true)
-		bands[band].visible = level>0
-		bands[band].color = Color8(level,level,level)
-	if fields>=FMPageFade.FIELDS:
-		step = Step.OVER
-		loaded.emit(saves)
 
 
 func _refuse(text: Array) -> void:
@@ -133,10 +112,10 @@ func _refuse(text: Array) -> void:
 	box.say(text,true)
 
 
-func _leave(next: String) -> void:
+func _leave(next: String, pause := 1) -> void:
 	after = next
 	step = Step.LEAVE
-	box.exit()
+	box.exit(pause)
 
 
 func press(button: String) -> void:
@@ -147,12 +126,12 @@ func press(button: String) -> void:
 			if button=="cross":
 				if sound: sound.cue("ok")
 				step = Step.ACCESS
-				box.exit()
+				box.exit(1)
 			elif button=="circle":
 				if sound: sound.cue("cancel")
 				_leave("cancelled")
 		Step.REFUSED:
-			if button in ["cross","circle"]:
+			if button in ["cross","square"]:
 				if sound: sound.cue("flip")
 				_leave("failed")
 
@@ -163,7 +142,7 @@ func _input(event: InputEvent) -> void:
 	if FMTwoPads.uses(event):
 		get_viewport().set_input_as_handled()
 	for change in pads.feed(event):
-		if change[2]:
+		if change[2] and change[0]==0:
 			press(change[1])
 
 

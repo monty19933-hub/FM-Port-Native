@@ -10,9 +10,11 @@ const FRAME := [[32,70,16,32,96,8],[192,130,16,40,96,8],[128,70,0,120,64,8],
 	[128,130,0,120,64,8],[32,130,16,32,96,8],[192,70,16,40,96,8],
 	[24,70,0,32,8,72],[288,70,8,32,8,72],[32,76,128,184,112,56],
 	[144,76,128,184,112,56],[256,76,128,184,32,56]]
-const ARROW := [[16,48],[32,48],[16,64],[32,48]]
+const ARROW := [[16,64],[16,48],[32,48],[16,48]]
 const AREA := Rect2i(24,70,272,72)
 const TRAVEL := 16
+## Steps for which each picture of the arrow stays.
+const BLINK := 9
 enum Move { GONE, FALLING, STILL, LEAVING }
 
 var raster := FMDuelRaster.new()
@@ -22,6 +24,9 @@ var move := Move.GONE
 var age := 0
 var lines: Array = []
 var prompt := false
+## Steps since this text came.
+var shown := 0
+var blink := BLINK
 var outside: Array[Vector2i] = []
 
 
@@ -64,20 +69,25 @@ func open(cache: String) -> bool:
 func say(text: Array, waits := false) -> void:
 	lines = text
 	prompt = waits
+	shown = 0
 	_draw_box()
 
 
-func enter(text: Array, waits := false) -> void:
+## The box starts to move after this many fields.
+func enter(text: Array, waits := false, pause := 0) -> void:
 	move = Move.FALLING
-	age = 0
+	age = -pause
 	show()
 	say(text,waits)
 	_place()
 
 
-func exit() -> void:
+func exit(pause := 0) -> void:
 	move = Move.LEAVING
-	age = 0
+	age = -pause
+	if prompt:
+		prompt = false
+		_draw_box()
 	_place()
 
 
@@ -88,11 +98,12 @@ func moving() -> bool:
 ## Advance by one field.
 func tick() -> void:
 	age += 1
+	shown += 1
 	if moving() and age>=TRAVEL:
 		move = Move.STILL if move==Move.FALLING else Move.GONE
 		age = 0
 		visible = move!=Move.GONE
-	if move==Move.STILL and prompt and age%8==0:
+	if move==Move.STILL and prompt and shown%blink==0:
 		_draw_box()
 	_place()
 
@@ -129,7 +140,7 @@ static func paint(r: FMDuelRaster, text: Array, arrow := -1) -> void:
 
 
 func _write(r: FMDuelRaster) -> void:
-	paint(r,lines,age/8 if prompt else -1)
+	paint(r,lines,shown/blink if prompt else -1)
 
 
 func _draw_box() -> void:

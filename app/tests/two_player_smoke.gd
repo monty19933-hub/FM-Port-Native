@@ -91,14 +91,42 @@ func menu(mode: String) -> void:
 	check(is_instance_valid(app.two_player.loader),"%s did not ask for the memory cards"%mode)
 	if is_instance_valid(app.two_player.loader):
 		app.two_player.loader.set_process(false)
+		app.retail_main_menu.set_process(false)
 
 
-## Press X on the question, then let the messages run.
+## Press X on the question, then let the messages run. As in the original
+## the rows start two fields after the box is gone, and eighteen fields
+## later it gets dark.
 func load_cards() -> void:
 	var loader: FMCardLoader = app.two_player.loader
+	var menu: FMRetailMainMenu = app.retail_main_menu
 	fields(loader,20)
+	# The cards are the first player's business.
+	key(KEY_H)
+	key(KEY_A)
+	check(loader.step==FMCardLoader.Step.ASK,"the loader listens to the wrong button")
 	key(KEY_X)
-	fields(loader,320)
+	var seen := {}
+	for field in 400:
+		if not is_instance_valid(loader) or not loader.is_inside_tree():
+			break
+		menu.advance()
+		var curtain := FMPageCurtain.over(menu._display)
+		if curtain:
+			curtain.set_process(false)
+			curtain.advance()
+		if is_instance_valid(loader) and loader.is_inside_tree():
+			loader.advance()
+			if loader.step!=FMCardLoader.Step.OVER and loader.after!="loaded":
+				continue
+			if loader.box.move==FMCardBox.Move.GONE:
+				seen.get_or_add("gone",field)
+			if menu.offset(0)!=0:
+				seen.get_or_add("rows",field)
+			if curtain and curtain.level(0)>0:
+				seen.get_or_add("dark",field)
+	if not seen.is_empty():
+		check(seen.get("rows",0)-seen.gone==2 and seen.get("dark",0)-seen.gone==20,"the menu leaves with %s"%seen)
 	await process_frame
 
 
@@ -182,8 +210,10 @@ func trading() -> void:
 	trade.set_process(false)
 	check(app.sound.track==45 or DisplayServer.get_name()=="headless" and app.two_player.score()==45,"wrong music")
 	fields(trade,FMPageFade.FIELDS)
-	key(KEY_X)
-	fields(trade,2*FMTradeScreen.SLIDE+2)
+	key(KEY_S)
+	check(trade.phase==FMTradeScreen.Phase.HELP,"Triangle closes the instructions")
+	key(KEY_G)
+	fields(trade,2*(1+FMTradeScreen.SLIDE)+2)
 	check(trade.phase==FMTradeScreen.Phase.PICK,"the instructions did not close")
 	check(trade.sides[0].slots[0]=="retail:0001" and trade.sides[1].slots[2]=="retail:0003","cards are not in number order")
 
@@ -200,9 +230,9 @@ func trading() -> void:
 	check(trade.sides[1].picks.size()==1,"a card was offered twice")
 	key(KEY_S)
 	check(trade.phase==FMTradeScreen.Phase.CARD,"the card did not open")
-	fields(trade,2*FMCardTurn.SETTLED+2)
+	fields(trade,2*(1+FMCardTurn.SETTLED)+2)
 	key(KEY_Z)
-	fields(trade,2*FMCardTurn.CLOSED+2)
+	fields(trade,2*(2+FMCardTurn.CLOSED)+2)
 	check(trade.phase==FMTradeScreen.Phase.PICK,"the card did not close")
 
 	var sums := [FileAccess.get_sha256(one),FileAccess.get_sha256(two)]
@@ -211,7 +241,7 @@ func trading() -> void:
 	fields(trade,2)
 	check(trade.phase==FMTradeScreen.Phase.ASK,"no question after both are ready")
 	key(KEY_X)
-	fields(trade,40+2*FMCardLoader.MESSAGE)
+	fields(trade,60+2*FMCardLoader.MESSAGE)
 	check(trade.box.lines==FMCardBox.message("TRADE COMPLETE!"),"the trade did not finish")
 	var a := state(one)
 	var b := state(two)
@@ -219,7 +249,7 @@ func trading() -> void:
 	check(b.inventory.count("retail:0001")==1 and b.inventory.count("retail:0002")==1 and b.inventory.count("retail:0003")==0,"player 2 has the wrong cards")
 	check(app.autosave.entries(one)[0].sha256==sums[0] and app.autosave.entries(two)[0].sha256==sums[1],"the saves were not kept before the trade")
 	key(KEY_X)
-	fields(trade,30)
+	fields(trade,40)
 	check(trade.phase==FMTradeScreen.Phase.PICK and trade.sides[0].picks.is_empty() and trade.sides[1].slots[0]=="retail:0001","the lists did not change after the trade")
 
 	# A second trade on the same page, then back to the menu.
@@ -229,19 +259,20 @@ func trading() -> void:
 	key(KEY_T)
 	fields(trade,2)
 	key(KEY_X)
-	fields(trade,40+2*FMCardLoader.MESSAGE)
+	fields(trade,60+2*FMCardLoader.MESSAGE)
 	check(state(one).inventory.count("retail:0003")==0 or state(one).inventory.size()==a.inventory.size()-1,"the second trade did not work")
 	key(KEY_X)
-	fields(trade,30)
+	fields(trade,40)
 	if DisplayServer.get_name()!="headless" and OS.get_cmdline_user_args().has("--capture"):
 		await create_timer(0.3).timeout
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(out.path_join("trade.png"))
 	key(KEY_Z)
-	fields(trade,FMPageFade.FIELDS)
+	# The page waits for one step before it gets dark.
+	fields(trade,2+FMPageFade.FIELDS)
 	await process_frame
 	await process_frame
-	check(app.retail_main_menu.is_inside_tree() and app.retail_main_menu.selected_action_id()=="trade","trade did not return to its menu entry")
+	check(is_instance_valid(app.retail_main_menu) and app.retail_main_menu.is_inside_tree() and app.retail_main_menu.selected_action_id()=="trade","trade did not return to its menu entry")
 	# The campaign continues with the traded cards.
 	app._continue_campaign()
 	check(app.campaign_state.get("ok",false) and app.campaign_state.inventory==state(one).inventory,"the campaign lost the traded cards")

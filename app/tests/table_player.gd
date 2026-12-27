@@ -37,8 +37,9 @@ func waits() -> bool:
 	var t := table
 	if t.phase=="over":
 		return not t.locked()
-	return not t.locked() and t.slide==0 and (t.phase in ["hand","turn","zone","place","mount","guardian","table","target","quit"]
-		or t.phase=="raised" and not t.spin or t.phase=="card" and t.tick>=2*FMCardTurn.SETTLED)
+	# A button takes a few fields to take effect.
+	return not t.locked() and t._held==0 and not t._goes_on and t.slide==0 and (t.phase in ["hand","turn","zone","place","mount","guardian","table","target","quit"]
+		or t.phase=="raised" and not t.spin or t.card_rests())
 
 
 # Long scenes are sampled, not watched.

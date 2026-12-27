@@ -12,10 +12,54 @@ var selected := 0
 var owned := []
 var balance := 0
 var elapsed := 0.0
+## The page as it stays for a while, and what it shows.
 var sheet := PackedInt32Array()
+var state := []
+## The empty panels, and the back of a card.
+var panels := PackedInt32Array()
+var cover: FMCardTurn.Layer
 var waiting := false
+enum Page { ASK, OFFER, KNOWN }
+var page := Page.ASK
+## The text comes one letter per field; a line break takes one, a symbol
+## none. A symbol is as wide as two letters.
+const TEXTS := {
+	Page.ASK:["Please enter","'PASSWORD'","","    {OK }END"],
+	Page.OFFER:["CARD NUMBER %03d","*x%d"," EXCHANGE"," QUIT"],
+	Page.KNOWN:["CARD NUMBER %03d","*x%d"," This 'PASSWORD'","   has already","  been entered!"],
+}
+## Palette and place in the sheet. The top row of the first one stays empty.
+const SIGNS := {"{":[0xb60800,16,1],"}":[0xb60800,64,0],"*":[0xb60820,80,0]}
+const PLACE := Vector2i(152,154)
+## Where the pointer and the bar are in their turns when the page opens.
+const TILT := 190
+const GLOW := 37
+## The arrows began five fields earlier. Those at the sides (right, left)
+## stand still for as long as they are hidden.
+const ARROWS := 5
+var sides := [ARROWS,0]
+## The letters, as [letter, place, field in which it comes, palette].
+var words := []
+var length := 0
+## Fields since the text began, and since all of it has been printed.
+var typing := 0
+var printed := 0
+## The card turns in sixteen fields. Before that the page waits.
+const TURN := 16
+## A password is looked up on every second field only.
+const LOOK := 13
+const REPLY := 2
+const EMPTY := 2
+const CENTER := Vector2i(72,128)
+## Fields since the turn began; negative while the page still waits.
+var turning := TURN
+var next_item := {}
+var spins := _spins()
+## What is still to be paid, and the fields before that begins.
 var debit := 0
-var payment_step := 0
+var pause := 0
+## Enough star chips for the card on offer.
+var able := true
 ## The pointer glides to the next digit in eight fields.
 const TRAVEL := 8
 const REPEAT := [23,4]
@@ -136,6 +180,8 @@ func configure(cache: String, catalog: Array, progress: Dictionary) -> bool:
 			codes[card.password] = card
 	balance = int(progress.star_chips)
 	owned = progress.get("purchases",[]).duplicate()
+	_write()
+	_finish()
 	name = "PasswordFramebuffer"
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -168,28 +214,9 @@ func _number(value: String, x: int, y: int) -> void:
 		x += 16
 
 
-func _label(value: String, x: int, y: int, ink := 0xb61020) -> void:
-	for letter in value:
-		var rect := FMRetailBitmapFont.glyph_source(letter)
-		if rect.size.x:
-			raster._sprite(raster.FONT,ink,x,y,int(rect.position.x),int(rect.position.y),8,12)
-		x += 8
-
-
-func _base() -> void:
+func _draw_panels() -> void:
 	var r := raster
 	r.clear()
-	if item.is_empty():
-		_card_back()
-	else:
-		r._full(item)
-		if r.hd:
-			r.hd.shift(Vector2(0,6))
-		for y in range(223,23,-1):
-			for x in range(2,146):
-				r.pixels[(y+6)*320+x] = r.pixels[y*320+x]
-		for i in range(24*320,30*320):
-			r.pixels[i] = 0
 	for i in PANELS.size():
 		var p: Array = PANELS[i]
 		r._sprite(r.PANEL,0xb83e00 if i<22 else 0xb83e20,p[0],p[1],p[2],p[3],p[4],p[5])
@@ -198,50 +225,125 @@ func _base() -> void:
 		r._sprite(r.FONT,0xb61020,152+16*i,40,16*(idx%16),104+16*(idx/16),16,16)
 	r._sprite(r.ICON,0xb60820,168,56,80,128,16,16)
 	r._sprite(r.FONT,r.TEXT,184,56,128,152,16,16)
-	if item.is_empty():
-		r.text("Please enter",152,154)
-		r.text("'PASSWORD'",152,166)
-		r._sprite(r.ICON,0xb60800,184,189,16,129,16,15)
-		r.text("OK",200,190)
-		r._sprite(r.ICON,0xb60800,224,188,64,128,16,16)
-		r.text("END",240,190)
-	else:
-		r.text("CARD NUMBER %03d"%int(item.retail_id),152,154)
-		r._sprite(r.ICON,0xb60820,152,164,80,128,16,16)
-		if item.id in owned and debit==0:
-			_label("This 'PASSWORD'",160,178)
-			_label("has already",176,190)
-			_label("been entered!",168,202)
-	sheet = r.keep()
+	panels = r.keep()
+	cover = FMCardTurn.record(r,FMCardTurn.back.bind(r))
 
 
-func _card_back() -> void:
-	FMCardTurn.back(raster,Vector2i(2,30))
+## Everything that stays as it is: the panels, a card that lies still and
+## text that has arrived.
+func _base() -> void:
+	if panels.is_empty() or raster.lost(panels):
+		_draw_panels()
+	raster.bring(panels)
+	if not _turns():
+		FMCardTurn.lay(raster,cover if item.is_empty() else FMCardTurn.piece_of(raster,item,"front",spins),0,6)
+	if _settled():
+		_print()
+	sheet = raster.keep()
+
+
+## Every picture of a card that turns over here and back again.
+static func _spins() -> Array:
+	var out := []
+	for opens in [true,false]:
+		for i in range(1,TURN):
+			if i!=TURN/2:
+				out.append(_spin(i,opens))
+		if opens:
+			out.append("front")
+	return out
+
+
+static func _spin(step: int, opens: bool) -> Array:
+	return [(step<TURN/2)!=opens,2048*step/TURN-(2048 if step>TURN/2 else 0),CENTER]
+
+
+func _turns() -> bool:
+	return turning>0 and turning<TURN
+
+
+func _busy() -> bool:
+	return turning<TURN or debit>0 or waiting
+
+
+func _settled() -> bool:
+	return typing>=(0 if page==Page.OFFER else length+FMDuelRaster.RISEN)
+
+
+## Lay out the text of this page.
+func _write() -> void:
+	words = []
+	length = -1
+	able = item.is_empty() or balance>=int(item.starchip_cost)
+	for i in TEXTS[page].size():
+		var line: String = TEXTS[page][i]
+		if "%" in line:
+			line = line%int(item.retail_id if i==0 else item.starchip_cost)
+		var ink := FMDuelRaster.TEXT
+		if i==2 and page==Page.OFFER and not able:
+			ink = 0xb61080
+		elif i>1 and page==Page.KNOWN:
+			ink = 0xb61020
+		var at := PLACE+Vector2i(0,12*i)
+		length += 1
+		for letter in line:
+			if letter!=" ":
+				words.append([letter,at,length,ink])
+			at.x += 16 if SIGNS.has(letter) else 8
+			length += int(not SIGNS.has(letter))
+	typing = -EMPTY
+	printed = 0
+
+
+## Print the rest at once.
+func _finish() -> void:
+	typing = length+FMDuelRaster.RISEN
+
+
+func _print() -> void:
+	if typing<0:
+		return
+	# Older letters are in front of their neighbors.
+	for i in range(words.size()-1,-1,-1):
+		var w: Array = words[i]
+		var age: int = FMDuelRaster.RISEN if page==Page.OFFER else typing-int(w[2])
+		if age<0:
+			continue
+		if SIGNS.has(w[0]):
+			var sign: Array = SIGNS[w[0]]
+			raster.rise(raster.ICON,sign[0],sign[1],128,16,16,w[1].x,w[1].y-2,age,sign[2])
+		else:
+			var cell := FMRetailBitmapFont.glyph_source(w[0])
+			raster.rise(raster.FONT,w[3],int(cell.position.x),int(cell.position.y),8,12,w[1].x,w[1].y,age)
+
+
+## Four pictures of five fields each. An arrow begins with the third one.
+func _picture(fields: int) -> int:
+	return (2+fields/5)%4
 
 
 func _pointer(tick: int) -> void:
 	var r := raster
-	var frame := ((tick+1)/5)%4
 	# The arrows follow the pointer one field behind it.
 	var from := 168+16*(cursor-way)
-	var x := from+2*way*maxi(0,step-1)
-	var turn := from+2*way*step
-	var down: int = [208,160,192,160][frame]
-	var up: Array = [[32,200],[112,176],[112,224],[112,176]][frame]
-	var side: int = [176,160,192,160][frame]
-	r._sprite(r.ICON,r.POINTER,x,88,up[0],up[1],16,16,false,128,false,false,128,true)
-	r._sprite(r.ICON,r.POINTER,x,120,112,down,16,16,false,128,false,false,128,true)
+	var x := from+2*way*step
+	var turn := x+2*way
+	var over := _picture(int(elapsed)+ARROWS)
+	r._sprite(r.ICON,r.POINTER,x,88,[32,112,112,112][over],[200,176,224,176][over],16,16,false,128,false,false,128,true)
+	r._sprite(r.ICON,r.POINTER,x,120,112,[208,160,192,160][over],16,16,false,128,false,false,128,true)
 	for left in 2:
 		if cursor==(0 if left else 7):
 			continue
-		r._sprite(r.ICON,r.POINTER,153 if left else 297,104,96,side,16,16,false,128,false,left==1,128,true)
-	var quad: Array = POINTER[tick%256]
+		r._sprite(r.ICON,r.POINTER,153 if left else 297,104,96,[176,160,192,160][_picture(sides[left])],16,16,false,128,false,left==1,128,true)
+	var quad: Array = POINTER[(tick+TILT)%256]
+	if quad.is_empty():
+		# It stands upright once per turn.
+		r._sprite(0xfa7800,0xf8f800,turn-5,99,16,128,31,31,false,128,false,false,128,true,true)
+		return
 	r.surface = r.wa
 	r.surface_base = 0xfa7800
 	r.additive = true
 	var t := [0xf8f800]
-	if quad.is_empty():
-		quad = [-13,-13,19,-13,-13,19,19,19]
 	for i in 4:
 		t.append_array([turn+8+quad[i*2],112+quad[i*2+1],16+(i&1)*31,128+(i>>1)*31,128])
 	r._triangle(t,1,6,11)
@@ -252,39 +354,47 @@ func _pointer(tick: int) -> void:
 
 
 func _render() -> void:
-	if sheet.is_empty() or raster.lost(sheet):
-		_base()
 	var r := raster
+	var now := [page,item.get("id",""),_turns(),_settled()]
+	if now!=state or sheet.is_empty() or r.lost(sheet):
+		state = now
+		_base()
 	r.bring(sheet)
+	if _turns() and turning!=TURN/2:
+		var card := item if next_item.is_empty() else next_item
+		FMCardTurn.lay(r,FMCardTurn.piece_of(r,card,_spin(turning,not next_item.is_empty()),spins))
 	_number(str(balance+debit),200,56)
 	_number(digits,168,104)
 	var tick := int(elapsed)
 	_pointer(tick)
-	if not item.is_empty():
-		var cost := int(item.starchip_cost)
-		r.text("x"+str(debit if debit>0 else cost),168,166)
-		if item.id in owned and debit==0:
-			var cell: Array = [[16,48],[32,48],[16,64],[32,48]][tick/8%4]
-			r._sprite(r.ICON,0xb60880,296,200,cell[0],cell[1],16,16)
-		else:
-			var can_pay := balance>=cost or debit>0
-			_label("EXCHANGE",160,178,r.TEXT if can_pay else 0xb61080)
-			r.text("QUIT",160,190)
-			var cycle := tick%64
-			var peak := 128+cycle*4 if cycle<32 else 254-(cycle-32)*4
-			if r.hd:
-				var top := roundi(peak-(peak-(peak>>2)))/255.0
-				r.hd.glow_row(Rect2(152,178+selected*12,160,12),top,peak/255.0,can_pay or selected==1)
-			for dy in 12:
-				var y := 178+selected*12+dy
-				var value := roundi(peak-absf(dy-8)*(peak-(peak>>2))/(8 if dy<8 else 4))
-				for x in range(152,312):
-					var dither := int(FMRetailTitleScreen.DITHER_MATRIX[(y&3)*4+(x&3)])
-					var light := (value+dither)>>3
-					var c := r.pixels[320*y+x]
-					var g := mini(31,((c>>5)&31)+(light if can_pay or selected==1 else 0))
-					r.pixels[320*y+x] = mini(31,(c&31)+light) | (g<<5) | (c&31744)
+	if not _settled():
+		_print()
+	if page==Page.KNOWN and typing>=length and turning==TURN:
+		var cell: Array = FMCardBox.ARROW[printed/FMCardBox.BLINK%4]
+		r._sprite(r.ICON,0xb60880,296,200,cell[0],cell[1],16,16)
+	elif page==Page.OFFER and typing>0:
+		_light(tick)
 	FMHdView.put(self,r.image())
+
+
+## The bar over the chosen line.
+func _light(tick: int) -> void:
+	var r := raster
+	var green := able or selected==1
+	var cycle := (tick+GLOW)%128
+	var peak := 128+cycle*2 if cycle<64 else 254-(cycle-64)*2
+	if r.hd:
+		var top := roundi(peak-(peak-(peak>>2)))/255.0
+		r.hd.glow_row(Rect2(152,178+selected*12,160,12),top,peak/255.0,green)
+	for dy in 12:
+		var y := 178+selected*12+dy
+		var value := roundi(peak-absf(dy-8)*(peak-(peak>>2))/(8 if dy<8 else 4))
+		for x in range(152,312):
+			var dither := int(FMRetailTitleScreen.DITHER_MATRIX[(y&3)*4+(x&3)])
+			var light := (value+dither)>>3
+			var c := r.pixels[320*y+x]
+			var g := mini(31,((c>>5)&31)+(light if green else 0))
+			r.pixels[320*y+x] = mini(31,(c&31)+light) | (g<<5) | (c&31744)
 
 
 func refresh_graphics() -> void:
@@ -298,20 +408,51 @@ func _process(delta: float) -> void:
 	if not frames:
 		return
 	for i in mini(frames,200):
-		_steer()
-	if debit>0:
-		for i in mini(frames,200):
-			debit -= maxi(1,debit/payment_step)
-			if debit<=0:
-				_reset_preview()
-				break
+		_advance()
 	_render()
 
 
-func _reset_preview() -> void:
-	item = {}
+## One field.
+func _advance() -> void:
+	sides[0] += int(cursor<7)
+	sides[1] += int(cursor>0)
+	typing += 1
+	printed = printed+1 if typing>length else 0
+	if turning<TURN:
+		turning += 1
+		if turning==TURN:
+			_arrive()
+	elif pause>0:
+		pause -= 1
+	elif debit>0:
+		# The more is left, the faster it goes.
+		debit -= maxi(1,debit/(10 if debit<100 else 20 if debit<1000 else 30 if debit<10000 else 40))
+		if debit==0:
+			_turn({},0)
+	_steer()
+
+
+## The card lies on its other side: now the text changes.
+func _arrive() -> void:
+	item = next_item
+	next_item = {}
 	selected = 0
-	sheet.clear()
+	page = Page.ASK if item.is_empty() else (Page.KNOWN if item.id in owned else Page.OFFER)
+	if not item.is_empty():
+		_cue("summon")
+	_write()
+
+
+## Turn the card over, after a wait.
+func _turn(to: Dictionary, wait_for: int) -> void:
+	next_item = to
+	turning = -wait_for
+	if not to.is_empty():
+		FMCardTurn.prepare(raster,to,spins)
+
+
+func _exit_tree() -> void:
+	FMCardTurn.finish()
 
 
 func _cue(key: String) -> void:
@@ -327,7 +468,7 @@ func _steer() -> void:
 			return
 		way = 0
 		step = 0
-	if _leaving() or waiting or debit>0 or not item.is_empty():
+	if page!=Page.ASK or not _listens():
 		return
 	var held := pad.held()
 	if held.x:
@@ -348,11 +489,22 @@ func _glide(side: int) -> void:
 	_cue("mark")
 
 
+## The page takes a choice while nothing moves. Leaving and the digits have
+## to wait until the text has been printed.
+func _listens() -> bool:
+	return not _leaving() and not _busy() and typing>=(length if page==Page.ASK else 1)
+
+
 func _move(dx: int, dy: int) -> void:
-	if not item.is_empty():
-		if dy and item.id not in owned:
-			selected = 1-selected
+	if not _listens():
+		return
+	if page==Page.OFFER:
+		var line := selected if dy==0 else int(dy<0)
+		if line!=selected:
+			selected = line
 			_cue("move")
+	elif page==Page.KNOWN:
+		return
 	elif dx:
 		_glide(dx)
 	elif not way:
@@ -365,22 +517,31 @@ func _digit(value: int) -> void:
 
 
 func _accept() -> void:
-	if item.is_empty():
-		if not codes.has(digits):
-			_cue("error")
-			return
-		item = codes[digits]
-		sheet.clear()
-	elif selected or item.id in owned:
-		_reset_preview()
-	elif int(item.starchip_cost)>balance:
-		_cue("error")
+	if _leaving() or _busy() or typing<int(page!=Page.ASK):
 		return
-	else:
-		waiting = true
-		purchase.emit(digits)
-		return
-	_cue("ok")
+	match page:
+		Page.ASK:
+			_finish()
+			if not codes.has(digits):
+				_cue("error")
+				return
+			_cue("confirm")
+			_turn(codes[digits],LOOK-(int(elapsed)&1))
+		Page.KNOWN:
+			if typing<length:
+				_finish()
+				return
+			_cue("flip")
+			_turn({},0)
+		Page.OFFER:
+			if selected:
+				_cue("ok")
+				_turn({},REPLY)
+			elif not able:
+				_cue("error")
+			else:
+				waiting = true
+				purchase.emit(digits)
 
 
 func purchased(response: Dictionary) -> void:
@@ -389,15 +550,19 @@ func purchased(response: Dictionary) -> void:
 		_cue("error")
 		return
 	debit = balance-int(response.star_chips)
+	pause = REPLY
 	balance = int(response.star_chips)
 	owned = response.purchases.duplicate()
-	payment_step = 10 if debit<100 else (20 if debit<1000 else (40 if debit<10000 else 80))
 	_cue("ok")
+	if debit<=0:
+		debit = 0
+		pause = 0
+		_turn({},REPLY)
 
 
 func _gui_input(event: InputEvent) -> void:
 	var next := pad.feed(event)
-	if not event.is_pressed() or waiting or debit>0 or _leaving():
+	if not event.is_pressed() or _busy() or _leaving():
 		return
 	accept_event()
 	if next:
@@ -409,30 +574,40 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	var key: int = event.keycode if event is InputEventKey else KEY_NONE
 	if event.is_action_pressed("ui_cancel") or key==KEY_Z:
-		if item.is_empty():
+		# A card has to be answered with Cross or Square.
+		if page==Page.ASK and _listens():
 			_close()
-			return
-		_cue("cancel")
-		_reset_preview()
+		return
+	elif event is InputEventJoypadButton and event.button_index==JOY_BUTTON_X:
+		if page!=Page.ASK:
+			_accept()
 	elif event.is_action_pressed("ui_accept") or key==KEY_X:
 		_accept()
-	elif event is InputEventKey and event.unicode>=48 and event.unicode<=57 and item.is_empty():
+	elif event is InputEventKey and event.unicode>=48 and event.unicode<=57 and page==Page.ASK and _listens():
 		_digit(event.unicode-48)
 		cursor = mini(cursor+1,7)
 		_cue("move")
 	elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
-		var p: Vector2 = event.position*Vector2(320,240)/size
-		if p.y>=88 and p.y<136 and p.x>=168 and p.x<296 and item.is_empty():
-			cursor = int(p.x-168)/16
-			way = 0
-			step = 0
-			if p.y<104 or p.y>=120:
-				_move(0,1 if p.y<104 else -1)
-		elif p.y>=152 and p.y<216 and p.x>=152:
-			if item.is_empty() and p.x>=222:
-				_close()
-				return
-			selected = int(not item.is_empty() and p.y>=190)
-			_accept()
+		_click(event.position*Vector2(320,240)/size)
 	if is_inside_tree():
 		_render()
+
+
+func _click(at: Vector2) -> void:
+	if page==Page.ASK:
+		if not _listens():
+			return
+		if at.y>=88 and at.y<136 and at.x>=168 and at.x<296:
+			cursor = int(at.x-168)/16
+			way = 0
+			step = 0
+			if at.y<104 or at.y>=120:
+				_move(0,1 if at.y<104 else -1)
+		elif at.y>=152 and at.y<216 and at.x>=152:
+			if at.x>=222:
+				_close()
+			else:
+				_accept()
+	elif at.y>=152 and at.y<216 and at.x>=152:
+		selected = int(page==Page.OFFER and at.y>=190)
+		_accept()

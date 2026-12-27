@@ -8,14 +8,17 @@ extends RefCounted
 const WALK := [1,4,7,13,19,27,37,47,59,72,85,99,114,129,145,160]
 enum Do { DISSOLVE, TURN, WALK_IN, WALK_OUT, MELT_IN, MELT_OUT, POSE, UNFOLD, FOLD, DARKEN, LIGHTEN, WAIT, MENU_IN, MENU_OUT }
 ## Fields from one command of the script to the next.
-const FIELDS := { Do.DISSOLVE:15, Do.WALK_IN:18, Do.WALK_OUT:18, Do.MELT_IN:18, Do.MELT_OUT:18, Do.POSE:18,
+const FIELDS := { Do.DISSOLVE:15, Do.WALK_IN:18, Do.WALK_OUT:18, Do.MELT_IN:18, Do.MELT_OUT:19, Do.POSE:18,
 	Do.UNFOLD:22, Do.FOLD:22, Do.MENU_IN:16, Do.MENU_OUT:17 }
 const TO_BLACK_PAUSE := 4
 const AFTER_RISE := 2
-const AFTER_FADE := 3
+const AFTER_FADE := 4
 const AFTER_WHITE := 1
 ## A new picture without a fade command takes a little longer.
+const BEFORE_ROOM := 3
 const AFTER_ROOM := 5
+## Somebody who is not there gets an order.
+const UNSEEN := 2
 
 
 ## What stands on the screen, without any text.
@@ -155,10 +158,10 @@ func _person(who: int, mode: int, now: View) -> void:
 			return
 		var goal := now.find(who) if now else -1
 		var entry: Array = now.cast[goal].duplicate() if goal>=0 else [who,0,-16]
-		if not _dark and mode!=8:
-			var beat := _add(Do.MELT_IN if mode==1 else Do.WALK_IN)
+		if not _dark:
+			var beat := _add(Do.MELT_IN if mode==8 else Do.WALK_IN)
 			beat.who = entry
-			beat.from = 160 if mode==0x13 else -160
+			beat.from = 160 if mode in [1,0x13] else -160
 		_view.cast.append(entry)
 	elif at<0:
 		return
@@ -186,18 +189,14 @@ func play(commands: Array[PackedInt32Array], now: View) -> void:
 				else:
 					_person(c[1]-1,c[2],now)
 				if length==before and not _dark:
-					_add(Do.WAIT,1)
-			0xf9, 0xfd:
-				# Remembering something or going on elsewhere takes a field.
-				if not _dark:
-					_add(Do.WAIT,1)
+					_add(Do.WAIT,UNSEEN)
 			0xf7:
 				if c[1]==5 and now and now.place!=_view.place:
 					# Without a fade of its own the picture changes behind the
 					# dialogue, which stays lit.
 					var alone := not _dark
 					if alone:
-						_add(Do.WAIT,1)
+						_add(Do.WAIT,BEFORE_ROOM)
 					_darken(FMPageCurtain.Style.PICTURE)
 					_view.room = now.room
 					_view.place = now.place
@@ -287,7 +286,7 @@ func draw(st: FMOpeningStory, tick: int) -> void:
 					continue
 				dx -= 0 if age<1 else int(WALK[age-1])
 			elif beat.kind==Do.MELT_OUT or beat.kind==Do.POSE:
-				var n := clampi(age,0,16)
+				var n := clampi(age if beat.kind==Do.POSE else age-1,0,16)
 				var fresh: Array = [entry[0],beat.pose,entry[2]] if beat.kind==Do.POSE else []
 				if n==16:
 					if not fresh.is_empty():
@@ -311,7 +310,7 @@ func draw(st: FMOpeningStory, tick: int) -> void:
 	if face>=0:
 		var step := 0
 		if beat.kind==Do.UNFOLD:
-			step = maxi(0,21-age)
+			step = maxi(0,20-age) if age>0 else 20
 		elif beat.kind==Do.FOLD:
 			step = age
 		if step==0:

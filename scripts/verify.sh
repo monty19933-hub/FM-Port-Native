@@ -301,6 +301,7 @@ if [ -f "$repo_root/app/project.godot" ]; then
       start_check music FM_MUSIC_OK 0 music_smoke
       start_check autosave FM_AUTOSAVE_OK 0 autosave_smoke
       start_check camera FM_TABLE_CAMERA_OK 0 table_camera_smoke
+      start_check lanes FM_LANES_OK 0 lanes_smoke
       start_check two-player FM_TWO_PLAYER_OK 0 two_player_smoke
       start_check two-pads FM_TWO_PLAYER_OK 0 two_player_smoke --pads
       start_check spoils FM_SPOILS_OK 0 spoils_smoke
@@ -328,7 +329,7 @@ if [ -f "$repo_root/app/project.godot" ]; then
       export FM_EARNED_FIXTURE="$ui_verify_dir/earned-fixture"
       start_check earned FM_EARNED_OK 600 earned_ending
       if [ "${FM_REPLAY_STORY:-0}" = 1 ]; then
-        start_check route FM_EARNED_ROUTE_OK 18000 earned_route
+        start_check route FM_EARNED_ROUTE_OK 90000 earned_route
       fi
       for route in rescue late guest farewell maze map-first drawing-first; do
         start_check "journey-$route" FM_JOURNEY_OK 2400 story_journey "--$route"

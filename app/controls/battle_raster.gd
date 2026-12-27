@@ -9,14 +9,16 @@ var _prints := {}
 
 func _camera(index: int) -> void:
 	var key := terrain*16+index
-	if not _cameras.has(key) or lost(_cameras[key]):
+	var saved := _saved(_cameras,key)
+	if saved.is_empty() or lost(saved):
 		clear()
 		for t in FMDuelCameras.VIEWS[index]:
 			_triangle(t,1,6,11)
 			if t.size()>16:
 				_triangle(t,6,11,16)
-		_cameras[key] = keep()
-	bring(_cameras[key])
+		saved = keep()
+		_save(_cameras,key,saved)
+	bring(saved)
 
 
 ## Moves the light of a spell while it is drawn onto a single card.
@@ -326,15 +328,16 @@ func _stretch(src: PackedInt32Array, from: Vector2i, extent: Vector2i, c: Array)
 				pixels[y*320+x] = _subtract(color,1057) if ((x+y)&1)==0 else color
 
 
-# The large card swings open in front of the camera. Edges relative to its
-# center.
-const DOOR := [[-19,-8,252,11,40,202],[-19,-8,252,11,40,202],[-35,-6,250,22,39,203],[-49,-2,246,34,38,204],
-	[-60,2,242,44,36,206],[-68,7,237,53,33,209],[-72,12,232,62,30,213],[-73,17,226,68,26,217]]
+# The large card swings open in front of the camera, 11.25 degrees each field.
+const STEP := 128
+const DOOR := [-7*STEP,-7*STEP,-6*STEP,-5*STEP,-4*STEP,-3*STEP,-2*STEP,-STEP]
 
 
-func _swing(card: Dictionary, center: int, edge: Array, lower := 0, fighting := true) -> void:
+## A large card turned around its middle, by an angle in 4096ths of a circle.
+## At 0 it is a flat picture; a full circle is the same card drawn in space.
+func _swing(card: Dictionary, center: int, angle: int, lower := 0, fighting := true) -> void:
 	var src := _capture_face(card,false,128,false,true,fighting)
-	if edge.is_empty():
+	if angle==0:
 		if hd:
 			hd.stamp(_captured,Rect2(center-70,22+lower,140,196))
 		for y in 196:
@@ -344,16 +347,42 @@ func _swing(card: Dictionary, center: int, edge: Array, lower := 0, fighting := 
 				if src[row+x]:
 					pixels[dst+x] = src[row+x]
 		return
-	# The outermost four columns and rows of the frame are empty.
-	var near := float(edge[2]-edge[1])
-	var far := float(edge[5]-edge[4])
-	var f := 140*near/(4*far+140*near)
-	var right := roundi(lerpf(edge[0],edge[3],f))
-	var c := [center+edge[0],lower+edge[1],center+right,lower+roundi(lerpf(edge[1],edge[4],f)),
-		center+edge[0],lower+roundi(lerpf(edge[1],edge[2],0.98)),center+right,lower+roundi(lerpf(edge[1],edge[4],f)+lerpf(near,far,f)*0.98)]
+	var middle := Vector2i(center,120+lower)
 	if hd:
-		hd.warp(_captured,Rect2(0,0,1,1),[Vector2(c[0],c[1]),Vector2(c[2],c[3]),Vector2(c[4],c[5]),Vector2(c[6],c[7])])
-	_stretch(src,Vector2i(2,24),Vector2i(140,196),c)
+		hd.warp(_captured,Rect2(0,0,1,1),[Vector2i(-70,-98),Vector2i(70,-98),Vector2i(-70,98),Vector2i(70,98)].map(func(at): return FMCardTurn._project(at,angle,middle,false)))
+	var list := hd
+	hd = null
+	folded = FMCardTurn._piece.bind(self,angle,middle)
+	_full(card,fighting,false,true)
+	folded = Callable()
+	hd = list
+
+
+## The name of a large card alone, turned like the card, as far as it covers
+## an area of the screen.
+func _swing_name(card: Dictionary, center: int, angle: int, lower: int, area: Rect2i) -> void:
+	var middle := Vector2i(center,120+lower)
+	var width := 0
+	while width<96 and FMCardTurn._project(Vector2i(width-58,-84),angle,middle).x<area.end.x:
+		width += 1
+	if width==0:
+		return
+	var under := pixels.duplicate()
+	var list := hd
+	if list:
+		hd = FMHdList.new()
+		_card_name(card,14,38,width)
+		var print := FMHdList.capture(hd,Rect2(2,24,140,196),true)
+		list.warp(print,Rect2(0,0,1,1),[Vector2i(-70,-98),Vector2i(70,-98),Vector2i(-70,98),Vector2i(70,98)].map(func(at): return FMCardTurn._project(at,angle,middle,false)))
+	hd = null
+	folded = FMCardTurn._piece.bind(self,angle,middle)
+	_card_name(card,14,38)
+	folded = Callable()
+	hd = list
+	for y in range(area.position.y,area.end.y):
+		for i in range(y*WIDTH+area.position.x,y*WIDTH+area.end.x):
+			under[i] = pixels[i]
+	pixels = under
 
 
 const IMPACT := preload("res://controls/card_impact.gd")

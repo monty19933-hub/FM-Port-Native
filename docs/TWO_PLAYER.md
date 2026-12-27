@@ -102,8 +102,6 @@ with. Applications before this version cannot continue a new one.
   shorter.
 - The path of the camera to the rear space at the far edge of the
   opponent's side is extrapolated from the others.
-- The label of trap and ritual cards in the deck list of Trade was not
-  compared, because no recording shows it.
 
 ## Drawing
 

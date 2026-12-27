@@ -82,7 +82,10 @@ func _check_summons(cache: String) -> void:
 	# the independent 320x240 reference decreased from 49 to 39.
 	# The two-sided and half-tested faces change 17 pixels in four
 	# frames; three have a matching recording and all 7 there agree.
-	check(digest.finish().hex_encode()=="56d180a446adad32d7b09fde3776a50ec6881709318f11651346e37d9af2bd0f","Summon render")
+	# 0.12.61: the tie rule of the triangles changes 22 pixels in seven
+	# frames. Five have a matching recording and all 9 there agree; 001
+	# at 250 and 253 (13 pixels) has none. See VERIFY_V01261.
+	check(digest.finish().hex_encode()=="246ed1d5d75e27db87a6c444fc6c108e197510ed6c99e7783df3eeed3d4b2a56","Summon render")
 	var still := a.directed(236).get_data()
 	a.directed(264)
 	check(still==a.directed(237).get_data(),"Held summon after seeking")
@@ -463,6 +466,8 @@ func _check_finishes(cache: String) -> void:
 
 # VRAM band hashes are independent; complete frame hashes additionally
 # guard native output, including the still-unmatched pixels.
+# Eight of those were renewed in 0.12.61 with the tie rule of the triangles,
+# after comparing old and new with recordings (VERIFY_V01261).
 func _check_arena_light(cache: String) -> void:
 	var digest := HashingContext.new()
 	var a := FMMonsterArena.new()
@@ -472,7 +477,7 @@ func _check_arena_light(cache: String) -> void:
 		[[72,366],[
 			[336,0,90,"180798268f0335eb546440708f9882cf8b9ebaafd08451336952e62c13c4af36","b243329422a3713bc7948c53bcb92a2e15f233ea6736b37553f25c9364db5982"],
 			[352,0,105,"6b2d3eddc9833a884873e029d8353007590323a55117b23e57647c8375d76851","ac7a1e15261845247779d262a98d624a507423e2de43d59f542c54191916a142"],
-			[416,113,127,"f76605e9013d0be343e94b54795c16d2acec316714b72498e6ba91cee07e5ec0","071c1e5add49d47192c725db0e4d24ed2c8f1fb0debc811b635f6c8820ba208c"],
+			[416,113,127,"f76605e9013d0be343e94b54795c16d2acec316714b72498e6ba91cee07e5ec0","20e83aa50526243c840d3a81d08991ad84e1932358fad77347cd7147855be167"],
 			[512,0,240,"fbf3ff21abd88dfd7ab37f273dcbe1bcb014b6f44f77b11847a8ed35c0c047f2","fbf3ff21abd88dfd7ab37f273dcbe1bcb014b6f44f77b11847a8ed35c0c047f2"],
 			[560,0,138,"1023b8ae3847cfb35417fffac9a30fbfb5cd059282aaf31c0b684f296dc8bc4f","372fa9b01f8585a1d9142680a6e9954a85a07e4710609555844d358441f071c6"],
 		],[]],
@@ -484,7 +489,7 @@ func _check_arena_light(cache: String) -> void:
 		],[]],
 		# 072/058: single sheets of a shell keep their inner side.
 		[[72,58],[
-			[400,0,109,"57262e5baa858bce6c0b6c7b506388745e285a1633bec612fd60b03226571634","3cd22a0a00a4d265244418ed5d0cc44789bf63419c68452cd88d8bfe42977271"],
+			[400,0,109,"57262e5baa858bce6c0b6c7b506388745e285a1633bec612fd60b03226571634","d3f3fb854c28a9788d066190286016867c6eab3573dc420164fb80123917febb"],
 			[448,0,154,"6e79b229f794d9f464caac419db7fede1cd4f42cf7ef64fe04e9b580a3425c9b","2c6de30a97e79c0411cdf9e4d293016f6670553b751d03ffe0ea9867186f290c"],
 		],[]],
 		# 119 dissolves its target in mid-spell: fade, absence, no shadow.
@@ -506,7 +511,7 @@ func _check_arena_light(cache: String) -> void:
 		[[3,9],[
 			[64,160,80,"c8d20452d162c908257907e010960809b83449828c0bdda21e2ba9b862e1baf8","9989d9f0f9128816d5130a9b2c9457e91299fde3e380cafd60962c4d69e919fa"],
 			[301,0,100,"72881918347fd307cf63537cc6445dac184b3a94c3d038264459203baab676dc","a264b2a7426c29d2278227392b5f139adb6f236f42e5042d62e6088f0ff1f812"],
-			[462,132,108,"fabd1edd91ccb5d1176ee8dcc5dba1289ef86204798469d7b5e148f9fb38071d","0a04dedb7d81f56e2935bc5243edfa5e56c1cfdbd9f11786b4e819bfe6c01aa7"],
+			[462,132,108,"fabd1edd91ccb5d1176ee8dcc5dba1289ef86204798469d7b5e148f9fb38071d","47e10e127137bc9fb49966ed1b559f5581256cac5c4fd8db517c4189f3c5de98"],
 			[568,96,144,"884f84eb3f49abc2cc27ed3b485933720e044bbb7eb6df95b525286fa8fc65e8","4ca48957a4664e96310c932b2f427cf9c0369f544a6e13d5cecc42dde60dd6d6"],
 			[633,0,160,"c38dad358e3e634f107f026f06797b6068712848cf6ce0b9703522ba3072ca01","e8c51ccdef7bd16a7ff343779340d8ebb20fe60eac4028fe8d93ad3786a54734"],
 			[764,0,144,"0b8a651e517fa47cb336fe6e3dbfedc587ec379a36e482ffa8c184d0b4fd08e4","49cd6bad2a29defd801b460e1b69244639516ccbbf7e4d2d09e2df4fe94d627b"],
@@ -515,13 +520,13 @@ func _check_arena_light(cache: String) -> void:
 			[0,469,997,"8b6c2b1994b31a1b39eb536ea682b1dbac2f5f65c9996aaa8a320b07026e194a"],
 		]],
 		[[558,1],[
-			[75,0,107,"8ecba51b09b7531e1da8543a71e72d380a9a7654764618282edf9b2b1631f71d","9dd6375a0b5a02b1ab503ba080a94a56a249063240067d665498e0f31bca077f"],
-			[289,0,134,"9d55433f38ad5be6828961adcbdc6e0d262f3be6da5e7d83cf898e800a2850b5","bb726a88eb505af5be00d19a3fe523ce91836a18c16a9d52d5a4a2f7f4ae3e07"],
-			[568,172,68,"09bb6bf6173932b982abaccd92056c73ea2587354fb7154f42fbd383d6b0d16e","f7454feb5b3f2b494d94dc9bf7d47aaacd80e98804938a4c78215e330f1514ad"],
+			[75,0,107,"8ecba51b09b7531e1da8543a71e72d380a9a7654764618282edf9b2b1631f71d","d938860bdef062ceca366203e8d3b22daa713b77c3aa10163cdcaa0733e97e59"],
+			[289,0,134,"9d55433f38ad5be6828961adcbdc6e0d262f3be6da5e7d83cf898e800a2850b5","a0013711c10f0103ce8c96dad52877b625ea64776f72dea10da4d0034f2153f9"],
+			[568,172,68,"09bb6bf6173932b982abaccd92056c73ea2587354fb7154f42fbd383d6b0d16e","b7387f9512d8cf7ec5de7771f78e0d9529cff453cc848b1911c2b58f5628dedc"],
 			[659,182,58,"f68e15a7153787f44f65246063d0dd33e3b511b7a98234481fba99b008b672dd","8af88d807e9b2e704dfd7836ec4daf1512418cb34c8f666a3f33b5282f687728"],
 			[760,0,140,"b4ece52d47586fd14b0de693f29370cabc7e92d0cb84ff5f9f5565f902d885a7","e57afea542809d80daa7a9abb1b3b237e9388de78e50e33011ea063556e28025"],
-			[837,0,126,"f758b2b53ac6fa711124ff589f2efbc88cb28c6cb82c4c9a1865fd6c7fc7226f","9d3a5748adc8db44f96470f0d5ad140953302ddccbc362bc6d219d3959057376"],
-			[957,0,158,"6a0b4c2b414e8f500cacc63ea6fe113ee23c01503e8859c908a8d0d9abcda130","52309620a203b6ac2b1be633cb96d29eae3ba790a86dd527f76434d71bfcc07e"],
+			[837,0,126,"f758b2b53ac6fa711124ff589f2efbc88cb28c6cb82c4c9a1865fd6c7fc7226f","99628b75403bdd667f682837da82bcf199e66f75cbb392033a92c09cfbfea64b"],
+			[957,0,158,"6a0b4c2b414e8f500cacc63ea6fe113ee23c01503e8859c908a8d0d9abcda130","656ba8200b6c598fcc77cf63a7e4c3d734a557766d5007b2fc466117a70e6d5c"],
 		],[
 			[0,0,428,"5f84650521ea8d14cc5f2aaa979725e088a4966e0bde41eb3eda3dd10086e662"],
 			[1,0,290,"9e9a735124ed9d45e9f3687a099141d1dac67c5469c8e383798b7ed0db661427"],
@@ -776,7 +781,9 @@ func _check_world_transforms(cache: String, dragon := true) -> void:
 		# the light ring, target aura and defeat to catch leaked state.
 		var expected_frames := {
 			229:"12d0bae22404662886824bf915ee9d498ea33c7a5c901ba7985cbc7befd439d6",
-			669:"09770307708f06ae10f45b2e0836cd625f0b80bfc1843577d4632d3fe68217eb",
+			# Renewed in 0.12.61 with the tie rule of the triangles: it changed
+			# 511 pixels in 541 recorded frames, and 508 became the console's.
+			669:"7c5f3c1ef5000f25efda83a5c356053d9e926f574ff2f72659bb1aba1aa8551d",
 			1090:"3c7afe882c9862e1d6dd0cc734b74e06daad214fbe808bb2db8e832be5bd76c2",
 			1137:"2ba1740df53c79a13374633e3653fb1387ac6779e7dda44e68a9fb4f793d5575",
 			1349:"a3b8f6dfaaa78a4fe858ee9fb187cffcb189879730804e5f48c330ea0e001734",

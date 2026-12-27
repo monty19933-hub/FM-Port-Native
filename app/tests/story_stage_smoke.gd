@@ -16,15 +16,16 @@ func check(ok: bool, message: String) -> void:
 			push_error("STORY STAGE: "+message)
 
 
-func make(id: String, wanted := 0) -> FMOpeningStory:
+func make(id: String, wanted := 0, more := {}) -> FMOpeningStory:
 	for n in ([wanted] if wanted else [1,2,3,4,5]):
 		var story := FMOpeningStory.new()
 		story.staged = true
 		var choices := []
 		for i in n:
 			choices.append({"id":"c%d" % i})
-		if story.configure(OS.get_environment("FM_IMPORT_CACHE"),{"node":{"id":"native:story-v2:"+id},
-				"profile_name":"A","available_choices":choices,"completed_nodes":[]}) and not story.pages.is_empty():
+		var place := {"node":{"id":"native:story-v2:"+id},"profile_name":"A","available_choices":choices,"completed_nodes":[]}
+		place.merge(more)
+		if story.configure(OS.get_environment("FM_IMPORT_CACHE"),place) and not story.pages.is_empty():
 			return story
 		story.free()
 	return null
@@ -167,16 +168,23 @@ func filmed() -> void:
 	story.free()
 	for film: Array in [
 			# Simon leaves, the picture changes, he comes in.
-			["listen4",-1,"chamber",[[do.DISSOLVE,0],[do.WALK_OUT,15],[do.WAIT,33],[do.WAIT,34],[do.WAIT,35],[do.DARKEN,36],[do.LIGHTEN,62],[do.WALK_IN,89]],108],
+			["listen4",-1,"chamber",[[do.DISSOLVE,0],[do.WALK_OUT,15],[do.WAIT,33],[do.DARKEN,36],[do.LIGHTEN,62],[do.WALK_IN,89]],108],
 			# A startled face.
 			["simon",-1,"escape",[[do.DISSOLVE,0],[do.POSE,15]],34],
 			# Somebody else speaks from a small picture.
-			["round13",56,"",[[do.DISSOLVE,0],[do.WAIT,15],[do.UNFOLD,16]],39],
+			["round13",56,"",[[do.DISSOLVE,0],[do.WAIT,15],[do.UNFOLD,17]],40],
 			# A pause of twenty fields before the pose.
 			["round14",11,"",[[do.DISSOLVE,0],[do.WAIT,15],[do.POSE,38]],57],
 			# Years go by.
 			["round15",1,"",[[do.DISSOLVE,0],[do.DARKEN,15],[do.LIGHTEN,83]],149],
-			["festival",4,"",[[do.DISSOLVE,0],[do.DARKEN,15],[do.LIGHTEN,41],[do.UNFOLD,66]],89]]:
+			["festival",4,"",[[do.DISSOLVE,0],[do.DARKEN,15],[do.LIGHTEN,41],[do.UNFOLD,67]],90],
+			# One small picture goes, another comes.
+			["guards",4,"",[[do.DISSOLVE,0],[do.FOLD,15],[do.UNFOLD,37]],60],
+			# Another place, without a fade of its own.
+			["round15",2,"",[[do.DISSOLVE,0],[do.FOLD,15],[do.WAIT,37],[do.DARKEN,40],[do.LIGHTEN,66],[do.WALK_IN,93]],112],
+			# Somebody melts away, somebody melts in.
+			["round13",53,"",[[do.DISSOLVE,0],[do.MELT_OUT,15]],35],
+			["round13",42,"",[[do.DISSOLVE,0],[do.FOLD,15],[do.MELT_IN,37],[do.WAIT,55],[do.UNFOLD,57]],80]]:
 		story = make(film[0])
 		story._arriving = false
 		story.page = film[1] if film[1]>=0 else story.pages.size()-1
@@ -191,6 +199,15 @@ func filmed() -> void:
 		if next!=story:
 			next.free()
 		story.free()
+	# At the old duel ground a friend comes in from the right.
+	story = make("refuge",3,{"exploration":true,"arrival":3})
+	story._arriving = false
+	story.page = story.sources.find(0x1a9404)
+	story._background()
+	story._next_page()
+	check(plan(story)==[[do.DISSOLVE,0],[do.FOLD,15],[do.WALK_IN,37],[do.WAIT,55],[do.WAIT,57]] and story._delay==60
+		and story.stage.beats[2].from==160,"the friend comes with %s, %d" % [plan(story),story._delay])
+	story.free()
 	# Menus end at both ends.
 	story = make("disobey")
 	check(story._cast(0)[0][1]==1,"Simon is not startled")

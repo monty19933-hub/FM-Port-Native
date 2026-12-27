@@ -25,7 +25,9 @@ const PINK := [255,128,255]
 const BLUE := [192,160,255]
 const SWORD := 301
 ## Where a rising card leaves the screen, for each space of a row.
-const AWAY := [44,87,130,171,214]
+const AWAY := [45,88,133,176,220]
+## What is left of the way after each field, in 4096ths.
+const LEFT := [4082,4060,4023,3967,3895,3808,3703,3584,3450,3309,3159,2986,2803,2611,2409,2195]
 const SQUARE := [0,0,52,0,0,60,52,60]
 ## The parts of a small card while it turns its edge to the front: picture,
 ## defence and attack from the last figure on, the attribute, the word.
@@ -48,9 +50,6 @@ const ORBIT := [[65,81],[65,80],[65,78],[65,75],[66,72],[67,69],[68,66],[70,62],
 const THROW := [[60,80],[57,78],[53,77],[49,76],[46,75],[42,75],[39,75],[35,76],[32,76],[28,78],[25,79],[22,81],[18,84],[15,86],[12,90],
 	[8,93],[5,97],[2,101],[-1,106],[-4,111],[-7,116],[-10,122],[-13,128],[-16,135],[-19,141],[-22,149],[-25,156],[-28,164],[-31,172],[-34,180],
 	[-37,188],[-39,196],[-42,204],[-45,212],[-47,220],[-50,228]]
-## The large card closes again. Edges relative to its center.
-const SHUT := [[-70,22,222,74,22,222],[-67,26,217,75,16,227],[-60,29,213,75,11,232],[-53,33,210,70,6,238],
-	[-43,35,207,63,0,243],[-33,37,205,51,-4,248],[-23,39,204,36,-8,252],[-12,40,203,18,-10,254]]
 const HIGHER := -6
 ## The panel at the top left.
 const FIELD := Rect2i(12,24,55,24)
@@ -128,9 +127,8 @@ static func glide(from: Vector2i, to: Vector2i, i: int, arrives := true) -> Vect
 static func rise(from: Vector2i, slot: int, i: int) -> Vector2i:
 	if i<=0:
 		return from
-	var goal := Vector2i(AWAY[slot],-191)
-	var turn := cos(i*0.06404)
-	return goal-Vector2i(int((goal.x-from.x)*turn),int((goal.y-from.y)*turn))
+	var goal := Vector2i(AWAY[slot],-202)
+	return goal-(goal-from)*int(LEFT[mini(i,LEFT.size())-1])/4096
 
 
 static func render(r: FMBattleRaster, players: Array, order: Array[int], steps: Array[Dictionary], tick: int) -> void:
@@ -204,7 +202,7 @@ static func _stand(r: FMBattleRaster, step: Dictionary, t: int) -> void:
 	elif step.kind!=Kind.MISMATCH:
 		var late := _late(step)
 		var k := t-late-55
-		_large(r,_counting(_bearer(step),step.result,k-7),26+int(step.x),k,step.length-late-90)
+		_large(r,_counting(_bearer(step),step.result,k-8),26+int(step.x),k,step.length-late-90)
 
 
 static func _join(r: FMBattleRaster, step: Dictionary, t: int) -> void:
@@ -268,21 +266,28 @@ static func _turn(r: FMBattleRaster, card: Dictionary, at: Vector2i, j: int) -> 
 # The large card opens during fields 1 to 7, stands from 8 on and closes
 # after `stay`. The first field of either turn hides behind the table.
 static func _large(r: FMBattleRaster, card: Dictionary, center: int, k: int, stay: int) -> void:
-	if k<1 or k==stay:
+	if k<1:
 		return
 	if k<8:
-		r._swing(card,center,r.DOOR[k],HIGHER,false)
-	elif k<stay:
-		r._swing(card,center,[],HIGHER,false)
+		_swing(r,card,center,r.DOOR[k])
+	elif k<=stay:
+		r._swing(card,center,0,HIGHER,false)
 		r.standing_name = [card,center-58,36+HIGHER]
-	elif k-stay-1<SHUT.size():
-		r._swing(card,center,SHUT[k-stay-1],HIGHER,false)
+	elif k-stay-1<8:
+		_swing(r,card,center,r.STEP*(k-stay-1) if k>stay+1 else 4096)
+
+
+static func _swing(r: FMBattleRaster, card: Dictionary, center: int, angle: int) -> void:
+	r._swing(card,center,angle,HIGHER,false)
+	r.standing_name = [card,center,0,angle]
 
 
 # The original draws the name of a large card after the panels, so its first
 # letters are also seen on the FIELD panel.
 static func _name_again(r: FMBattleRaster) -> void:
-	if not r.standing_name.is_empty() and r.standing_name[1]>=FIELD.position.x and r.standing_name[1]<FIELD.end.x:
+	if r.standing_name.size()>3:
+		r._swing_name(r.standing_name[0],r.standing_name[1],r.standing_name[3],HIGHER,FIELD)
+	elif not r.standing_name.is_empty() and r.standing_name[1]>=FIELD.position.x and r.standing_name[1]<FIELD.end.x:
 		r._card_name(r.standing_name[0],r.standing_name[1],r.standing_name[2],mini(96,FIELD.end.x-r.standing_name[1]))
 	r.standing_name = []
 

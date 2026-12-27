@@ -141,7 +141,10 @@ func boxes() -> void:
 	await pad(JOY_BUTTON_A)
 	await until(func(): return box.step==box.Step.TOLD,"NO is not answered")
 	check(box.box.lines[1][0]=="LOAD INCOMPLETE!","NO says "+str(box.box.lines))
-	await pad(JOY_BUTTON_A)
+	await pad(JOY_BUTTON_B)
+	await pad(JOY_BUTTON_START)
+	check(box.step==box.Step.TOLD,"Circle or START closes the message")
+	await pad(JOY_BUTTON_X)
 	await idle(false,"the menu does not return after NO")
 	# Without a save the box says so.
 	var aside: String = app._campaign_path()+".aside"

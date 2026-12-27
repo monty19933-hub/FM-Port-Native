@@ -153,7 +153,7 @@ func _render() -> void:
 			r._triangle(t,1,6,11,-1,128,-1,-2)
 			r._triangle(t,6,11,16,-1,128,-1,-2)
 		r.text("SELECT OPPONENT!",80,110)
-		var cell: Array = [[16,64],[32,48],[16,48],[32,48]][tick/8%4]
+		var cell: Array = FMCardBox.ARROW[tick/FMCardBox.BLINK%4]
 		r._sprite(r.ICON,0xb60880,256,108,cell[0],cell[1],16,16)
 	elif not cursor:
 		r.text("Build Deck",16,206)
@@ -180,7 +180,7 @@ func _process(delta: float) -> void:
 	_clock -= fields
 	for i in fields:
 		advance()
-	if fields and (int(elapsed)%4<fields or way or echoes.size()):
+	if fields and (int(elapsed)%4<fields or prompt and int(elapsed)%FMCardBox.BLINK<fields or way or echoes.size()):
 		_render()
 
 

@@ -9,7 +9,8 @@
 # FM_HD_MODELS holds RealESRGAN_x4plus.pth and RealESRGAN_x4plus_anime_6B.pth.
 # FM_HD_OUT is the finished pack; by default the app's own private folder.
 # FM_HD_UPDATE=1 adds what an existing pack does not have yet, for example
-# after an update of the game with new pages. Its pictures stay as they are.
+# after an update of the game with new pages. Its pictures stay as they are,
+# except the few that a newer builder draws better (REDONE in build_pack.py).
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
@@ -75,7 +76,7 @@ if [ -e "$work/build.failed" ]; then rm "$work/build.failed"; echo "Upscaling fa
 
 echo "3/3  Installing"
 if [ "$update" = 1 ]; then
-  # An update only ever adds.
+  # An update never takes anything away.
   "$python_bin" - "$out/index.json" "$work/pack/index.json" <<'CHECK' || exit 5
 import json, sys
 old, new = (json.load(open(path))["textures"] for path in sys.argv[1:])

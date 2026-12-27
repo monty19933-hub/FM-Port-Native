@@ -150,8 +150,8 @@ const PROFILE_FRAGMENTS := [
 ## direction, then the time between repeats.
 const TRAVEL := 16
 const REPEAT := [23,4]
-## Page fades start this long after the choice.
-const DUSK := 16
+## It gets dark this long after the rows began to leave.
+const DUSK := 18
 enum Act { IDLE, RISE, ENTER, LEAVE, GONE }
 var profile := false
 var act := Act.IDLE
@@ -281,11 +281,7 @@ func choose() -> void:
 	if sound:
 		sound.cue("ok")
 	var emit := func(): action_confirmed.emit(id)
-	if id=="new_game" and playable:
-		act = Act.GONE
-		_then = emit
-		FMPageCurtain.fall(_display).finished.connect(_finish)
-	elif profile and id!="save":
+	if id=="new_game" and playable or profile and id!="save":
 		depart(emit,true)
 	else:
 		emit.call()

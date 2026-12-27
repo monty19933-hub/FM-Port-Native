@@ -34,7 +34,8 @@ static func _bits(value: int) -> int:
 # The square root of the original takes only the first bits into account.
 static func _root(value: int) -> int:
 	var zeros := (32-_bits(value))&~1
-	return (int(4096*sqrt((value>>(24-zeros))/64.0))<<((31-zeros)>>1))>>12
+	var first := value>>(24-zeros) if zeros<=24 else value<<(zeros-24)
+	return (int(4096*sqrt(first/64.0))<<((31-zeros)>>1))>>12
 
 
 # FOCUS/z as the console's own division gives it, with 16 fractional bits.
@@ -53,12 +54,18 @@ static func at(pose: int) -> Array:
 	var yaw := 2*(pose-201)
 	var flat := -DISTANCE*_sine(DOWN+TURN/4)/4096
 	var eye := [flat*_sine(yaw+TURN/4)/4096,-DISTANCE*_sine(DOWN)/4096,flat*_sine(yaw)/4096]
-	var away := _root(eye[0]*eye[0]+eye[1]*eye[1]+eye[2]*eye[2])
-	var ground := _root(eye[0]*eye[0]+eye[2]*eye[2])
-	var sx: int = -eye[1]*4096/away
+	return looking(eye,[0,0,0])
+
+
+## The same for a camera that stands at `eye` and looks at `goal`.
+static func looking(eye: Array, goal: Array) -> Array:
+	var d := [goal[0]-eye[0],goal[1]-eye[1],goal[2]-eye[2]]
+	var away := _root(d[0]*d[0]+d[1]*d[1]+d[2]*d[2])
+	var ground := _root(d[0]*d[0]+d[2]*d[2])
+	var sx: int = d[1]*4096/away
 	var cx := ground*4096/away
-	var sy: int = eye[0]*4096/ground
-	var cy: int = -eye[2]*4096/ground
+	var sy: int = -d[0]*4096/ground
+	var cy: int = d[2]*4096/ground
 	var rows := [[cy,0,sy],[sx*sy>>12,cx,-sx*cy>>12],[-cx*sy>>12,sx,cx*cy>>12]]
 	for row in rows:
 		row.append(-(row[0]*eye[0]+row[1]*eye[1]+row[2]*eye[2])>>12)

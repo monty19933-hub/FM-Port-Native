@@ -40,6 +40,10 @@ static func ready() -> bool:
 	return true
 
 
+static func count() -> int:
+	return _data.decode_u16(0)
+
+
 ## One camera position. `faces` are ready for _triangle. A card is found at
 ## player*15 + space, with 5 added when it defends and 10 in the back row.
 static func frame(index: int) -> Dictionary:

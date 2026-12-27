@@ -7,8 +7,8 @@ extends Control
 signal finished(done: bool)
 enum Step { ASK, CHOSEN, ACCESS, AGAIN, AGREED, WORK, TOLD, LEAVE, OVER }
 const MESSAGE := 40
-## From the press to the next message.
-const PAUSE := 8
+## From the press to the next message, after YES and after NO.
+const PAUSE := [7,9]
 const GOLD := 0xb61020
 const Shop = preload("res://controls/story_shop.gd")
 
@@ -17,13 +17,13 @@ const Shop = preload("res://controls/story_shop.gd")
 class Question extends FMCardBox:
 	var ask := ""
 	var row := -1
-	var pulse := 0
+	# The glow never stops, whether a box shows it or not.
+	var pulse := int(Time.get_ticks_msec()*0.001*FMRetailTitleScreen.PRESENTATION_FRAME_RATE)%128
 	var painter := Shop.new()
 
 	func question(value: String) -> void:
 		ask = value
 		row = 0
-		pulse = 0
 		say([])
 
 	func message_box(text: Array, waits := false) -> void:
@@ -33,8 +33,8 @@ class Question extends FMCardBox:
 
 	func tick() -> void:
 		super.tick()
+		pulse += 1
 		if row>=0 and not moving():
-			pulse += 1
 			_draw_box()
 
 	func _write(r: FMDuelRaster) -> void:
@@ -80,7 +80,7 @@ func configure(cache: String, save: bool, job: Callable) -> bool:
 	aspect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(aspect)
 	aspect.add_child(box)
-	box.enter([])
+	box.enter([],false,2)
 	return true
 
 
@@ -103,10 +103,10 @@ func advance() -> void:
 		return
 	match step:
 		Step.ASK:
-			if box.row<0 and fields>=2:
+			if box.row<0 and fields>=3:
 				box.question("SAVE?" if saving else "LOAD?")
 		Step.CHOSEN, Step.AGREED:
-			if fields<PAUSE:
+			if fields<PAUSE[box.row]:
 				return
 			fields = 0
 			if box.row==1:
@@ -138,6 +138,8 @@ func advance() -> void:
 				_cue("error")
 			_tell(("SAVE COMPLETE!" if saving else "LOAD COMPLETE!") if done else problem)
 		Step.LEAVE:
+			if fields<2:
+				return
 			step = Step.OVER
 			finished.emit(done)
 
@@ -174,15 +176,16 @@ func press(button: String) -> void:
 					if next!=box.row:
 						box.row = next
 						_cue("move")
-				"cross":
+				"cross", "square":
 					_cue("ok")
 					step = Step.CHOSEN if step==Step.ASK else Step.AGREED
 					fields = 0
 		Step.TOLD:
-			if button in ["cross","circle"]:
+			if button in ["cross","square"]:
 				_cue("flip")
 				step = Step.LEAVE
-				box.exit()
+				fields = 0
+				box.exit(1)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -204,7 +207,9 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	elif event.is_action_pressed("ui_cancel") or key==KEY_Z:
 		press("circle")
-	elif event.is_action_pressed("ui_accept") or key in [KEY_X,KEY_SPACE] or (event is InputEventJoypadButton and event.button_index==JOY_BUTTON_START):
+	elif event is InputEventJoypadButton and event.button_index==JOY_BUTTON_X:
+		press("square")
+	elif event.is_action_pressed("ui_accept") or key in [KEY_X,KEY_SPACE]:
 		press("cross")
 	elif event.is_action_pressed("ui_up") or key==KEY_W:
 		press("up")

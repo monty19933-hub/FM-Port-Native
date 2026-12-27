@@ -34,6 +34,22 @@ MODEL_STRIDE = 0x8A000
 PAD = 12
 # Portraits: 8-bit pages with loose eyes and mouths.
 FACES = 0x1D80000
+# The large card back is drawn as a mesh, which does not tell how its pieces
+# lie. They are one picture: page, texel, size and place on the card.
+BACK = [
+    ("1,11939840,12075008,128", 128, 128, 128, 128, 0, 0), ("1,11939840,12075008,128", 144, 0, 16, 128, 128, 0),
+    ("1,11939840,12075008,128", 176, 0, 16, 72, 128, 128), ("1,12005376,12075008,128", 0, 0, 128, 64, 0, 128),
+    ("1,11939840,12075008,128", 192, 0, 64, 8, 0, 192), ("1,11939840,12075008,128", 192, 8, 64, 8, 64, 192)]
+# Packs of an earlier revision have these pictures with seams: an update
+# makes them again.
+REVISION = 1
+REDONE = {1: {p[0] for p in BACK}}
+
+
+def usable(data):
+    """The textures of a pack that this builder would make the same way."""
+    old = set().union(*(keys for number, keys in REDONE.items() if number > data.get("revision", 0)))
+    return {key: entry for key, entry in data["textures"].items() if key not in old}
 
 
 class Sources:
@@ -253,6 +269,7 @@ class Builder:
                     m, n = have["mesh"] or [256, 256, 0, 0], info["mesh"]
                     have["mesh"] = [min(m[0], n[0]), min(m[1], n[1]), max(m[2], n[2]), max(m[3], n[3])]
             self.layouts += part["layouts"]
+        self.layouts.append({"pieces": [p for p in BACK if p[0] in self.textures], "under": [], "whole": True})
         self.up = Upscaler(args.models, args.device)
         self.cache = {}
         self.components = []
@@ -302,6 +319,10 @@ class Builder:
 
             for i, a in enumerate(pieces):
                 for j, b in enumerate(pieces):
+                    if layout.get("whole"):
+                        if i < j and find(i) != find(j):
+                            join(i, j)
+                        continue
                     if i == j or parse(a[0])[4] != 128 or parse(b[0])[4] != 128 or find(i) == find(j):
                         continue
                     if a[5] + a[3] == b[5]:
@@ -693,7 +714,7 @@ class Builder:
         for known in {index_path, target} if self.args.resume else ():
             if os.path.exists(known):
                 with open(known) as handle:
-                    index.update(json.load(handle)["textures"])
+                    index.update(usable(json.load(handle)))
         self.names, self.thumbs = [], []
         keys = [k for k in self.textures if self.args.only is None or self.args.only in k or k in self.args.only.split(";")]
         keys = sorted(k for k in keys if k not in index)
@@ -720,7 +741,7 @@ class Builder:
                     index[name] = entry
         finally:
             with open(target + ".new", "w") as handle:
-                json.dump({"schema": SCHEMA, "textures": index}, handle, separators=(",", ":"))
+                json.dump({"schema": SCHEMA, "revision": REVISION, "textures": index}, handle, separators=(",", ":"))
             os.replace(target + ".new", target)
         report = {"names": sorted(self.names)[:40], "thumbnails": sorted(self.thumbs)}
         with open(os.path.join(self.args.out, f"report-{parts[0]}.json"), "w") as handle:
@@ -742,7 +763,7 @@ def merge(out):
         with open(path) as handle:
             index.update(json.load(handle)["textures"])
     with open(os.path.join(out, "index.json.new"), "w") as handle:
-        json.dump({"schema": SCHEMA, "textures": index}, handle, separators=(",", ":"))
+        json.dump({"schema": SCHEMA, "revision": REVISION, "textures": index}, handle, separators=(",", ":"))
     os.replace(os.path.join(out, "index.json.new"), os.path.join(out, "index.json"))
     print(f"FM_HD_PACK_MERGED · {len(index)} textures")
 

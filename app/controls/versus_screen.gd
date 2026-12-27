@@ -8,7 +8,7 @@ signal quit
 
 const Table := preload("res://controls/versus_raster.gd")
 const IMPACT := preload("res://controls/card_impact.gd")
-const REPEAT := [23,4]
+const REPEAT := [24,4]
 ## Fields for one space: one of rest, then eight steps.
 const STEP := 9
 const ACROSS := [2,10,18,25,33,42,50,57,65,73,81,88,96,104,112,119,128,136,144,151,159,167,175,182,190,198,206,213,222,230,238,245,253]
@@ -233,6 +233,33 @@ func _scene(scene: String, more := {}) -> Dictionary:
 	return clip
 
 
+# A button is heard at once, but the scenes do not all begin equally soon.
+# The computer needs no button: its own pauses count the fields.
+var _held := 0
+var _goes_on := false
+var _next := Callable()
+
+func _by_hand() -> bool:
+	return true
+
+
+func _soon(fields: int, what: Callable) -> void:
+	if _by_hand():
+		_held = fields
+		_next = what
+	else:
+		what.call()
+
+
+# The scenes that begin a field sooner than the others.
+var _sooner := false
+
+func _at_once(id: String) -> void:
+	_sooner = _by_hand()
+	_ask(id)
+	_sooner = false
+
+
 func _run(list: Array, done: Callable) -> void:
 	clips.assign(list)
 	finished = done
@@ -277,6 +304,10 @@ func _wait() -> void:
 	if facts.played:
 		_enter("table")
 	else:
+		# The pointer begins anew with every turn. A player's was there a
+		# field before the buttons work.
+		if phase not in STANDING:
+			dots = int(_by_hand())
 		_enter("hand")
 
 
@@ -394,7 +425,7 @@ func _stage(payload: Dictionary, id: String) -> void:
 				if clip.has("start"):
 					list[-1].start = clip.start
 			"merge":
-				clip.start = FMMergeShow.FLIGHT+1
+				clip.start = FMMergeShow.FLIGHT
 				list.append(clip)
 			"magic":
 				var detail: String = clip.get("detail","")
@@ -408,7 +439,7 @@ func _stage(payload: Dictionary, id: String) -> void:
 					pass
 				elif detail=="equip" and equipping>=0:
 					var mounted := _at(after,cursor.x)
-					list.append({"kind":"merge","length":merge_duration,"start":FMMergeShow.FLIGHT+1})
+					list.append({"kind":"merge","length":merge_duration,"start":FMMergeShow.FLIGHT})
 					list.append(_scene("summon",{"slot":cursor.x,"card":mounted.card,"back":false,"landing":true,"players":after,"start":RISEN,"cues":[[LANDED,"summon"]]}))
 				else:
 					list.append(_use_scene(clip.card,parts,after,view,list,detail,_sprung(i)))
@@ -695,10 +726,10 @@ func _view() -> Dictionary:
 			v.stars = FMDuelRaster.stars(result)
 			v.lifted = state.get("lifted",[])
 		"table":
-			var row: int = DOWNWARD[clampi(8*(cursor.y if cursor.y>=0 else cursor.y+2)+heading.y*maxi(0,slide-1),0,8)]
+			var row: int = DOWNWARD[clampi(8*(cursor.y if cursor.y>=0 else cursor.y+2)+heading.y*clampi(slide-1,0,8),0,8)]
 			v.across = 0 if cursor.y>=0 else 16
 			if _crosses():
-				v.across = absi(v.across-maxi(0,slide-1))
+				v.across = absi(v.across-clampi(slide-1,0,16))
 				row = Table.CROSSED[v.across]
 			v.frame = Vector2i(_column(),row)
 			v.sides = sides_at>=0
@@ -802,10 +833,34 @@ func _card_page(card: Dictionary) -> void:
 	phase = shown_from
 	raster.standing(_still_view())
 	phase = now
-	if phase=="card":
-		FMCardTurn.opening(raster,card,mini(tick/2,FMCardTurn.SETTLED))
+	if phase=="card" or tick<_closes:
+		FMCardTurn.opening(raster,card,_card_step())
 	else:
-		FMCardTurn.closing(raster,card,mini(tick/2,FMCardTurn.CLOSED))
+		FMCardTurn.closing(raster,card,(tick-_closes)/2)
+
+
+## The large card appears four fields after the button and turns over once it
+## has rested. The page works in steps of two fields, so an odd field makes it
+## rest two longer, and a button between two steps counts from the next one.
+const APPEARS := 4
+const TURNS := 36
+var _turns := TURNS
+var _closes := 0
+var _opened := 0
+
+func _card_step() -> int:
+	if phase=="card_out":
+		return FMCardTurn.SETTLED
+	if tick<APPEARS:
+		return 0
+	if tick<_turns:
+		return mini(tick/2,FMCardTurn.TURN)
+	return mini(FMCardTurn.TURN+1+(tick-_turns)/2,FMCardTurn.SETTLED)
+
+
+## Whether the large card can be put away.
+func card_rests() -> bool:
+	return phase=="card" and tick>=_turns+2*(FMCardTurn.SETTLED-FMCardTurn.TURN-1)
 
 
 func _refresh() -> void:
@@ -829,6 +884,11 @@ func _exit_tree() -> void:
 
 
 func _enter(next: String) -> void:
+	if next=="animation" and _sooner and not clips[0].has("start"):
+		clips[0].start = 1
+	_sooner = false
+	_held = 0
+	_goes_on = false
 	if next in ["place","zone","table","mount","target"]:
 		if not framed:
 			framed_at = int(clock)
@@ -865,7 +925,7 @@ func _enter(next: String) -> void:
 
 # The cards have already come together when they begin to combine.
 func _first_field() -> int:
-	return FMMergeShow.FLIGHT+1 if phase=="merging" else super()
+	return FMMergeShow.FLIGHT if phase=="merging" else super()
 
 
 func _merge_clip() -> Dictionary:
@@ -906,11 +966,11 @@ func _moving() -> bool:
 	match phase:
 		"hand": return _dirty or dots%4==0
 		"zone","place": return _dirty or slide>0 or dots%4==0 or _passed(6,framed_at)
-		"table": return _dirty or slide>0 or _passed(6,framed_at) or _passed(8,sides_at)
+		"table": return _dirty or slide>0 or _passed(6,framed_at) or sides_at>=0 and (int(clock)-sides_at)%36 in [0,8,16,24]
 		"mount","target": return _dirty or slide>0 or _passed(6,framed_at) or _passed(6,aimed)
 		"turn": return _dirty or _passed(5,arrows_at)
 		"raised": return _dirty or spin or _passed(5,arrows_at)
-		"card": return tick<=2*FMCardTurn.SETTLED+1
+		"card": return tick<=_turns+2*(FMCardTurn.SETTLED-FMCardTurn.TURN)
 	return true
 
 
@@ -922,6 +982,14 @@ var _drawn := 0
 var _dirty := false
 
 
+# The signs of the two shoulder buttons, beside a monster that may turn.
+func _show_sides() -> void:
+	var turns := _may_turn()
+	if turns!=(sides_at>=0):
+		sides_at = int(clock) if turns else -1
+		_dirty = true
+
+
 func _arrive() -> void:
 	if not _strikes():
 		_cue("move")
@@ -929,6 +997,8 @@ func _arrive() -> void:
 	slide = 0
 	heading = Vector2i.ZERO
 	_dirty = true
+	if phase=="table":
+		_show_sides()
 
 
 # The step that ends in an attack on a monster makes no sound of its own.
@@ -944,22 +1014,29 @@ func _turn_sounds() -> Array:
 func _advance() -> void:
 	if phase in ["hand","zone","place"] or phase=="quit" and asked_from=="hand":
 		dots += 1
-	if phase=="table":
-		var turns := _may_turn()
-		if slide==0 and turns!=(sides_at>=0):
-			sides_at = int(clock) if turns else -1
-			_dirty = true
+	if _held>0:
+		_held -= 1
+		if _held==0:
+			_next.call()
+			return
+	if phase=="table" and slide==0:
+		_show_sides()
 	for button in holding.keys():
 		holding[button] += 1
 		if phase=="hand" and holding[button]>=REPEAT[0] and (int(holding[button])-REPEAT[0])%REPEAT[1]==0 and button in ["left","right"]:
 			_press(button)
 	if slide>0:
 		slide += 1
-		if slide>(17 if _crosses() else STEP):
+		# Up and down take a field more, and the way across is twice as long.
+		if slide>=(18 if _crosses() else STEP+absi(heading.y)):
 			_arrive()
-			for button in ["left","right","up","down"]:
-				if holding.has(button) and _move(button):
-					break
+			_goes_on = true
+	elif _goes_on:
+		# A held direction takes the next step one field after the last.
+		_goes_on = false
+		for button in ["left","right","up","down"]:
+			if holding.has(button) and _move(button):
+				break
 	match phase:
 		"lift":
 			if tick>=FMDuelRaster.LIFT.size():
@@ -973,13 +1050,23 @@ func _advance() -> void:
 				_lowering = false
 		"lower":
 			if tick>=14:
+				dots += 2
 				_enter("hand")
 		"raised":
 			if spin and tick>=7:
 				spin = false
 				_dirty = true
+		"card":
+			if tick==2:
+				_cue("inspect")
 		"card_out":
-			if tick>=2*FMCardTurn.CLOSED:
+			if tick==_closes-APPEARS:
+				_cue("inspect")
+			if tick>=_closes+2*FMCardTurn.CLOSED:
+				# What blinks went on behind the card, in its steps of two.
+				var odd := _opened&1
+				dots += int(clock)-_opened-1+odd
+				framed_at += 1-odd
 				_enter(shown_from)
 		"fade":
 			if tick>=FMPageFade.FIELDS:
@@ -1014,7 +1101,9 @@ func handle(player: int, button: String, pressed: bool) -> void:
 		holding.erase(button)
 		return
 	holding[button] = 0
-	if phase in STANDING:
+	if _goes_on and button in ["left","right","up","down"]:
+		return
+	if phase in STANDING and _held==0:
 		_press(button)
 
 
@@ -1059,21 +1148,26 @@ func _press(button: String) -> void:
 					_cue("move")
 			elif button=="cross" and choice==0:
 				_cue("ok")
-				_enter(asked_from)
+				_soon(4,_enter.bind(asked_from))
 			elif button=="cross":
 				_cue("ok")
 				fading = func(): quit.emit()
 				_enter("fade")
 		"turn":
 			if button in ["left","right"]:
-				face_up = not face_up
-				backwards = button=="right"
-				_enter("flip")
+				_soon(1,func():
+					face_up = not face_up
+					backwards = button=="right"
+					_enter("flip"))
 			elif button=="circle":
 				_cue("cancel")
-				_lowering = not face_up
 				backwards = false
-				_enter("flip" if _lowering else "lower")
+				if face_up:
+					_enter("lower")
+				else:
+					_soon(1,func():
+						_lowering = true
+						_enter("flip"))
 			elif button=="cross":
 				_choose()
 		"zone","place","mount":
@@ -1088,13 +1182,14 @@ func _press(button: String) -> void:
 				if not there.is_empty():
 					_look(there)
 			elif button=="circle":
-				_cue("cancel")
 				if phase=="mount":
+					# Neither way back from the monsters makes a sound.
 					_run([_scene("descend",{"slot":equipping,"column":cursor.x,"under":_placed()})],func():
 						cursor = Vector2i(equipping,1)
 						equipping = -1
 						_enter("table"))
 				else:
+					_cue("cancel")
 					_leave()
 		"guardian":
 			if button in ["up","down"]:
@@ -1111,19 +1206,16 @@ func _press(button: String) -> void:
 			if button in ["left","right"]:
 				_move(button)
 			elif button=="circle":
-				# This way back makes no sound.
 				sights[mover] = cursor.x
-				_run([_scene("unaim",{"slot":raised,"column":cursor.x,"card":_monster(raised).card,"other":_monster(4-cursor.x,1).get("card",{})})],func():
-					cursor = Vector2i(raised,0)
-					cursors[mover] = cursor
-					raised = -1
-					_enter("table"))
+				_soon(1,_look_back)
 			elif button in ["cross","square"]:
 				_strike_at(button=="square")
 		"raised": _press_raised(button)
 		"card":
-			if tick>=2*FMCardTurn.SETTLED and button=="circle":
-				_cue("inspect")
+			if button=="circle" and card_rests():
+				_closes = APPEARS+((int(clock)-_opened)&1)
+				if _closes==APPEARS:
+					_cue("inspect")
 				_enter("card_out")
 
 
@@ -1157,7 +1249,7 @@ func _press_hand(button: String) -> void:
 				_cue("ok")
 				result = {}
 				face_up = true
-				_approach()
+				_soon(1,_approach)
 			else:
 				_cue("ok")
 				result = hand[selected]
@@ -1180,7 +1272,8 @@ static func _kind(card: Dictionary) -> int:
 func _look(card: Dictionary) -> void:
 	shown = card
 	shown_from = phase
-	_cue("inspect")
+	_opened = int(clock)
+	_turns = TURNS+2*(_opened&1)
 	_enter("card")
 
 
@@ -1205,10 +1298,10 @@ func _choose() -> void:
 			return
 		_cue("ok")
 		if not _ritual(card):
-			_ask(candidates[0].id)
+			_at_once(candidates[0].id)
 		return
 	_cue("ok")
-	_approach()
+	_soon(1,_approach)
 
 
 func _ritual(card: Dictionary) -> bool:
@@ -1271,7 +1364,7 @@ func _place() -> void:
 			_refuse()
 			return
 		_cue("ok")
-		_ask(set_down.id)
+		_soon(1,_ask.bind(set_down.id))
 		return
 	var target := _index(cursor.x)
 	if target<0 and marked.size()<2:
@@ -1281,7 +1374,8 @@ func _place() -> void:
 			return
 		_cue("ok")
 		choice = 0
-		_run([_scene("put",{"slot":cursor.x,"index":selected,"card":result,"back":not face_up,"before":state.players})],_enter.bind("guardian"))
+		_soon(1,func():
+			_run([_scene("put",{"slot":cursor.x,"index":selected,"card":result,"back":not face_up,"before":state.players})],_enter.bind("guardian")))
 		return
 	var back := not face_up and marked.is_empty()
 	if target<0 and state.players[0].field.size()>=5 or not _prepare_chain(target):
@@ -1290,7 +1384,7 @@ func _place() -> void:
 		_refuse()
 		return
 	_cue("ok")
-	_combine_at(target,back)
+	_soon(1,_combine_at.bind(target,back))
 
 
 # Everything that takes part moves together, then turns its face up.
@@ -1323,7 +1417,7 @@ func _combine_at(target: int, covered: bool) -> void:
 
 func _name_star() -> void:
 	var id := str(candidates[mini(choice,candidates.size()-1)].id)
-	_ask("set:"+id.trim_prefix("play:") if not face_up and id.begins_with("play:") else id)
+	_at_once("set:"+id.trim_prefix("play:") if not face_up and id.begins_with("play:") else id)
 
 
 func _press_table(button: String) -> void:
@@ -1336,7 +1430,7 @@ func _press_table(button: String) -> void:
 				return
 			var turn := _legal("position",_index(cursor.x)) if _index(cursor.x)>=0 else {}
 			if not turn.is_empty():
-				_ask(turn.id)
+				_at_once(turn.id)
 		"select": _ask_quit()
 		"triangle":
 			var card := _real_under_cursor()
@@ -1346,7 +1440,7 @@ func _press_table(button: String) -> void:
 			for option in actions:
 				if option.type=="end_turn":
 					_cue("page")
-					_ask(option.id)
+					_at_once(option.id)
 					return
 		"cross":
 			if cursor.y<0:
@@ -1379,11 +1473,23 @@ func _take_aim() -> void:
 		return
 	_cue("ok")
 	raised = cursor.x
+	_soon(2,_aim)
+
+
+func _aim() -> void:
 	aimed = int(clock)-1
 	var column := sights[mover]
 	_run([_scene("aim",{"slot":raised,"column":column,"card":_monster(raised).card,"other":_monster(4-column,1).get("card",{})})],func():
 		cursor = Vector2i(column,0)
 		_enter("target"))
+
+
+func _look_back() -> void:
+	_run([_scene("unaim",{"slot":raised,"column":cursor.x,"card":_monster(raised).card,"other":_monster(4-cursor.x,1).get("card",{})})],func():
+		cursor = Vector2i(raised,0)
+		cursors[mover] = cursor
+		raised = -1
+		_enter("table"))
 
 
 func _strike_at(models: bool) -> void:
@@ -1395,9 +1501,10 @@ func _strike_at(models: bool) -> void:
 		return
 	_cue("ok")
 	sights[mover] = cursor.x
-	square_attack = attack.id if models else ""
-	_ask(attack.id)
-	square_attack = ""
+	_soon(1,func():
+		square_attack = attack.id if models else ""
+		_ask(attack.id)
+		square_attack = "")
 
 
 func _raise() -> void:
@@ -1411,9 +1518,10 @@ func _raise() -> void:
 			return
 		_cue("ok")
 		equipping = cursor.x
-		aimed = int(clock)-1
-		cursor = Vector2i.ZERO
-		_run([_scene("climb",{"slot":equipping,"under":_monster(cursor.x).get("card",{})})],_enter.bind("mount"))
+		_soon(1,func():
+			aimed = int(clock)-1
+			cursor = Vector2i.ZERO
+			_run([_scene("climb",{"slot":equipping,"under":_monster(cursor.x).get("card",{})})],_enter.bind("mount")))
 		return
 	_cue("ok")
 	raised = cursor.x

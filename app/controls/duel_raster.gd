@@ -26,6 +26,23 @@ const FLIP := [[135,184,90,88,149,151],[142,179,91,87,148,152],[150,169,92,87,14
 
 static var _verified := PackedByteArray()
 static var _boards := {}
+# F4 lets several lanes draw the same board again at once.
+static var _boards_guard := Mutex.new()
+
+
+static func _saved(from: Dictionary, key: int) -> PackedInt32Array:
+	_boards_guard.lock()
+	var pixels_of: PackedInt32Array = from.get(key,PackedInt32Array())
+	_boards_guard.unlock()
+	return pixels_of
+
+
+static func _save(to: Dictionary, key: int, drawn: PackedInt32Array) -> void:
+	_boards_guard.lock()
+	to[key] = drawn
+	_boards_guard.unlock()
+
+
 static var _display := PackedInt32Array()
 var pixels := PackedInt32Array()
 var wa := PackedByteArray()
@@ -65,6 +82,8 @@ var map_id := 2
 # Interface art sits flat on the screen; monster skins do not.
 var flat_art := true
 var lens_palettes: Array[PackedByteArray] = []
+## Fields until a typed character has reached its place.
+const RISEN := 15
 ## Receives the pieces of a card instead, to draw them turned in space.
 var folded := Callable()
 
@@ -301,7 +320,8 @@ const ROW_VIEW := preload("res://controls/back_row_projection.gd")
 
 func _board(near: bool, field := false, row := 0) -> void:
 	var key := 3*terrain+(2 if field else int(near))+row*32
-	if not _boards.has(key) or lost(_boards[key]):
+	var saved := _saved(_boards,key)
+	if saved.is_empty() or lost(saved):
 		clear()
 		var faces := FMDuelProjection.PLACEMENT if near else FMDuelProjection.HAND
 		if row:
@@ -321,8 +341,9 @@ func _board(near: bool, field := false, row := 0) -> void:
 				_triangle(face, 1, 6, 11)
 				if face.size() > 16:
 					_triangle(face, 6, 11, 16)
-		_boards[key] = keep()
-	bring(_boards[key])
+		saved = keep()
+		_save(_boards,key,saved)
+	bring(saved)
 
 
 func _row_face(t: Array,a: int,b: int,c: int) -> void:
@@ -349,9 +370,8 @@ func _triangle(t: Array, a: int, b: int, c: int, page8 := -1, stride := 128, ori
 		return
 	if origin<0:
 		origin = b if bx<=ax and bx<=cx else (a if ax<=cx else c)
-		# When the last two vertices tie on the left, colored effect
-		# quads use the final vertex (also true on the return board).
-		if (map_page!=-1 or colored) and cx==bx and cx<=ax:
+		# When the last two vertices tie on the left, the final one counts.
+		if cx==bx and cx<=ax:
 			origin = c
 	if area < 0:
 		_triangle(t, a, c, b, page8, stride, origin, map_page)
@@ -806,6 +826,51 @@ func rising_line(value: String, x: int, y: int, tick: int) -> void:
 	additive = false
 
 
+## One character on its way in: a bright streak that shrinks to its place.
+## `empty` rows at its top belong to another picture of the page.
+func rise(page: int, clut: int, u: int, v: int, w: int, h: int, x: int, y: int, age: int, empty := 0) -> void:
+	if age>=RISEN:
+		_sprite(page,clut,x,y+empty,u,v+empty,w,h-empty)
+		return
+	var right := x+38-2*age+w-8
+	var a := mini(128,16+age*16)
+	var b := maxi(0,age*16-112)
+	var last := mini(255,u+w)
+	var t := [0xb60a00,x,y+7-age/2,u,v,a,right,y,last,v,b,x,y+h,u,v+h,a,right,y+h,last,v+h,b]
+	if not empty:
+		_risen(wa,page,t,clut)
+		return
+	var bare := wa.slice(page,0xb60a20)
+	for row in range(v,v+empty):
+		for i in w/2:
+			bare[row*128+u/2+i] = 0
+	var list := hd
+	if list:
+		# Remastered knows this picture by its place in the file.
+		var before := pixels.duplicate()
+		_risen(wa,page,t,clut)
+		pixels = before
+	hd = null
+	t[0] = 0xb60a00-page
+	_risen(bare,0,t,clut-page)
+	hd = list
+
+
+func _risen(source: PackedByteArray, base: int, t: Array, clut: int) -> void:
+	surface = source
+	surface_base = base
+	for pass_id in 2:
+		subtract_texture = pass_id==0
+		additive = pass_id==1
+		_triangle(t,1,6,11)
+		_triangle(t,6,11,16)
+		t[0] = clut
+	surface = PackedByteArray()
+	surface_base = -1
+	subtract_texture = false
+	additive = false
+
+
 # Two 3E quads per glyph. The first subtracts the white mask;
 # the second adds the antialiased ink. Both are Gouraud shaded.
 func fading_line(value: String, x: int, y: int, tick: int, clut := TEXT) -> void:
@@ -993,12 +1058,19 @@ func _small(card: Dictionary, x: int, y: int, shade := 128, back := false) -> vo
 func _full(card: Dictionary, battle := false, defense_focus := false, current := false) -> void:
 	var kind := type_index(card)
 	var clut: int = 0xb84000 if kind<20 else [0xb84200,0xb84400,0xb84600,0xb84200][kind-20]
-	_sprite(LARGE,clut,2,24,0,0,128,128,true)
+	# On a turned card the pieces overlap at their seams, so the order counts.
+	if kind<20:
+		_sprite(LARGE,clut,2,152,0,128,128,64,true)
+	else:
+		_sprite(LARGE,clut,2,24,0,0,128,128,true)
 	_sprite(LARGE,clut,130,24,128,0,16,128,true)
-	_sprite(LARGE,clut,2,152,0,128 if kind < 20 else 192,128,64,true)
 	_sprite(LARGE,clut,130,152,160,0,16,72,true)
+	if kind<20:
+		_sprite(LARGE,clut,2,24,0,0,128,128,true)
 	_sprite(LARGE,clut,2,216,192,16,64,8,true)
 	_sprite(LARGE,clut,66,216,192,24,64,8,true)
+	if kind>=20:
+		_sprite(LARGE,clut,2,152,0,192,128,64,true)
 	var attr: Variant = card.get("attribute","")
 	var id := int(attr.id) if attr is Dictionary else ATTRIBUTES.find(str(attr).to_lower())
 	if kind >= 20:
