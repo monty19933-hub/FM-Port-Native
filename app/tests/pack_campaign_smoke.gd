@@ -276,7 +276,7 @@ func _run() -> void:
 	var pin := app.find_child("SetRival",true,false) as Button
 	check(pin!=null and not pin.disabled,"Missing rival selector")
 	pin.pressed.emit()
-	for example in [[1,1,false],[0,2,false],[9,1,true]]:
+	for example in [[1,1],[0,2],[9,1]]:
 		app.card_list.select(example[0])
 		app.card_list.item_selected.emit(example[0])
 		var versus := app.find_child("WatchMatchup",true,false) as Button
@@ -284,7 +284,7 @@ func _run() -> void:
 		versus.pressed.emit()
 		gallery = app.find_child("LibraryMonster",true,false)
 		gallery.set_process(false)
-		check(gallery.arena.finale.meta[1]==example[1] and gallery.arena.finale.composed==example[2],"Incorrect pairing")
+		check(gallery.arena.finale.meta[1]==example[1] and gallery.arena.finale.composed,"Incorrect pairing")
 		gallery._accept()
 		gallery._accept()
 		gallery.tick = gallery.arena.finale.meta[3]+24

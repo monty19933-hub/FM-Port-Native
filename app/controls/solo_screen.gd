@@ -151,6 +151,9 @@ func play_events(payload: Dictionary, input_id: String, done: Callable) -> void:
 		done.call()
 		return
 	moves = table.steps
+	_given_up.clear()
+	for action in payload.get("opponent_actions",[]):
+		_given_up.append(str(action.id if action is Dictionary else action).begins_with("cpu-replace"))
 	at = -1
 	_followed = -2
 	last = {"state":table.state,"legal_actions":[],"chains":[],"mounts":[]}
@@ -425,6 +428,22 @@ func _place() -> void:
 			_combine_at(target,marked.is_empty())
 	else:
 		super()
+
+
+# Before the computer puts a card over a monster of its own on a full field,
+# it stops to think. Only the engine's own name for the move tells them from
+# other combinations.
+const PONDERS := 18
+var _given_up: Array[bool] = []
+var _pondered := false
+
+func _combine_at(target: int, covered: bool) -> void:
+	if not _by_hand() and phase=="place" and not _pondered and at<_given_up.size() and _given_up[at]:
+		_pondered = true
+		keys.append([PONDERS,_combine_at.bind(target,covered)])
+		return
+	_pondered = false
+	super(target,covered)
 
 
 # One field before the attack begins its target covers the cross-hairs.

@@ -94,6 +94,7 @@ func prepare(attacker: int, defender: int, winner: int) -> bool:
 	if meta[RETURN]>=0 and not (extended and defender==9):
 		counter.load_defender(defender)
 	flare = null
+	second = null
 	if winner==GUARDED:
 		return camera.decode(meta[-1],meta[COUNT])
 	if TIMING.has(id):
@@ -105,6 +106,9 @@ func prepare(attacker: int, defender: int, winner: int) -> bool:
 		# Unmeasured flare: project the losing side's emitters in
 		# world space; do not borrow another pair's screen-space halo.
 		_make_flare(attacker,defender)
+	if meta[WINNER]==2:
+		# The defender stands where its opponent looks for it.
+		_second_flare(Vector3(-28,0,-506),_clock(attacker,defender,2))
 	return camera.decode(meta[-1],meta[COUNT])
 
 
@@ -119,87 +123,126 @@ func _make_flare(attacker: int, defender: int) -> void:
 
 
 var composed := false
+const Director := preload("res://controls/battle_director.gd")
+const Lags := preload("res://controls/battle_lags.gd")
+const Shield := preload("res://controls/arena_shield.gd")
+# After the last step of a battle the arena takes this long to go dark.
+const OUTRO := 26
+# The arena's own light, as it is while no effect changes it.
+const DAYLIGHT := [42,27,84,55,126,84,3,168]
+# The step of the battle that each tick shows, from the launch on, and
+# the tick of the attack effect that belongs to it.
+var passes := PackedInt32Array()
+var cues := PackedInt32Array()
+# Clip, time, entry clip and entry time of both monsters at each tick.
+var stances := PackedInt32Array()
+const STANCE := 8
+# Steps that the shield has been up and has left, and the defender's middle.
+var guards := PackedInt32Array()
+var shield: Shield
+# Cameras of the recordings that the attack effects were taken from.
+var strike_view: Motion
+var counter_view: Motion
+var counter_from := 0
+# Where the middle of 009 and of 558 was in them, and how far from there
+# this battle's own two monsters are.
+const REFERENCE_DEFENDER := Vector3(0,-302,-528)
+const REFERENCE_ATTACKER := Vector3(9,-295,508)
+const Aim := preload("res://controls/effect_aim.gd")
+const Rules := preload("res://controls/aim_rules.gd")
+## How the effects of the strike and of the reply follow the opponent.
+var rules := [Rules.ARENA,Rules.ARENA]
+var _off_defender := Vector3.ZERO
+var _off_attacker := Vector3.ZERO
+# A tie: the defender goes after the attacker, by its own lights.
+var second: Flare
 
 
-# Use the attacker's own hit times, including interrupted multi-hit
-# motions. The successful guard is clip 7, not the ordinary damage clip.
-func _guard(rigs: Array, left: Array, attacker: Array) -> bool:
-	var hit: int = left[TRACKS+1][0]
-	var nodes: Array = left[TRACKS+1]
-	var defender := []
-	var hold: int = maxi(1,rigs[1].lengths[FMMonsterRig.GUARD])
-	var stop := hit+hold
-	for i in range(0,nodes.size(),3):
-		if nodes[i+1]==FMMonsterRig.ATTACK:
-			break
-		if nodes[i+1] not in [FMMonsterRig.HIT,FMMonsterRig.DEFEAT]:
-			continue
-		var start: int = nodes[i]
-		defender.append_array([start,FMMonsterRig.GUARD,0])
-		stop = start+hold
-		if i+3<nodes.size():
-			stop = mini(stop,nodes[i+3])
-		if stop>start:
-			defender.append_array([stop,FMMonsterRig.IDLE,-1])
-	var release := maxi(maxi(attacker[3],left[IMPACT]),stop)+1
-	var guard: Array = GUARDS[3001 if rigs[1].model_id==1 else 3002][0]
-	var tail := Motion.new()
-	if not camera.decode(left[-1],left[COUNT]) or not tail.decode(guard[-1],guard[COUNT]):
-		return false
-	var duration: int = release+guard[COUNT]-guard[FALL]
-	var out := camera.keys.slice(0,release*32)
-	out.append_array(tail.keys.slice(guard[FALL]*32))
-	camera.keys = out
-	camera.frames = duration
-	meta = [duration,GUARDED,hit,-1,-1,release,-1,-1,-1,-1,-1,duration-65,0,attacker,defender]
-	return out.size()==duration*32
+func length() -> int:
+	return meta[COUNT]+OUTRO
 
 
-# Reuse the striker's local clock when the other monster or outcome
-# changes. In particular a repeated attack jumps back within clip 2:
-# clamping to the last key leaves it frozen through the later blows.
-var strikes := [null,null]
+# The tick to draw, that of the effect track, and 1 once the defender's
+# own track runs. A busy picture shows an earlier one again.
+func shown(t: int) -> Vector3i:
+	var cut: int = meta[RETURN]
+	var reply := cut>=0 and t>=cut
+	if composed:
+		var fx := counter if reply else strike
+		var cue := cues[clampi(t,0,cues.size()-1)]
+		var wanted := fx.display_tick(cue)
+		if wanted<cue:
+			while t>(cut if reply else 0) and cues[t]>wanted:
+				t -= 1
+		return Vector3i(t,wanted,int(reply))
+	if reply:
+		t = cut+counter.display_tick(t-cut)
+		return Vector3i(t,t-cut,1)
+	if t<(meta[FALL] if meta[WINNER]==GUARDED else meta[LIGHT]) or cut>=0:
+		t = strike.display_tick(t)
+	return Vector3i(t,t,0)
 
 
-func _strike_clock(slot: int, id: int, shot: Array, override_data := "") -> bool:
-	var clock := preload("res://controls/pose_clock.gd").new()
-	if not clock.decode(id,[shot[TRACKS],shot[TRACKS+1]],shot[COUNT],shot[VANISH],override_data):
-		return false
-	strikes[slot] = clock
-	return true
+# Each sound once as its marker goes by, again when a clip starts over.
+func sounds(rig: FMMonsterRig, slot: int, result: Array) -> void:
+	var before := -1.0
+	var shown := -1
+	for t in meta[COUNT]:
+		var i: int = t*STANCE+4*slot
+		var clip := stances[i]
+		var age := stances[i+1]/16.0
+		if t==0:
+			before = age-1
+		elif clip!=shown or age+1<before:
+			before = -1.0 if age<=1 else age-1
+		shown = clip
+		for cue in rig.sounds:
+			if cue[0]==clip and before<cue[1] and age>=cue[1]:
+				result.append([t,slot,cue[2]])
+		before = age
 
 
-# Only the first exchange in the reference belongs to this striker.
-# Keep the times of the short rests between impacts. A survivor takes
-# the last blow as a hit even when it killed the original target.
-static func _reaction(shot: Array, offset: int, loses: bool, stop: int) -> Array:
-	var source: Array = shot[TRACKS+1]
-	var result := []
-	var flurry: bool = source.size()>=9 and source[7]==FMMonsterRig.HIT and source[6]-source[3]<=2
-	for i in range(0,source.size(),3):
-		var start: int = offset+source[i]
-		var clip: int = source[i+1]
-		if clip==FMMonsterRig.ATTACK:
-			break
-		if clip==FMMonsterRig.IDLE:
-			if i+3>=source.size() or source[i+4]==FMMonsterRig.ATTACK:
-				break
-		elif clip==FMMonsterRig.DEFEAT:
-			if not loses:
-				clip = FMMonsterRig.HIT
-		elif clip!=FMMonsterRig.HIT:
-			break
-		if loses and flurry and clip==FMMonsterRig.HIT:
-			clip = FMMonsterRig.DEFEAT
-		result.append_array([start,clip,-1 if clip==FMMonsterRig.IDLE else 0])
-	if loses and (result.is_empty() or result[-2]!=FMMonsterRig.DEFEAT):
-		result.append_array([stop,FMMonsterRig.DEFEAT,-1])
-	return result
+# How the packets of this tick have to be moved, or null. They belong to
+# the attacker's recording, or to the defender's once it strikes back.
+func aim(tick: int, reply: bool, view: Transform3D) -> Aim:
+	if not composed:
+		return null
+	var from := counter_view if reply else strike_view
+	var row := (tick+counter_from if reply else tick)*32
+	if not from or row<0 or row>=from.keys.size():
+		return null
+	var there := Transform3D()
+	for col in 3:
+		for line in 3:
+			there.basis[col][line] = from.keys.decode_s16(row+2*(3*line+col))/4096.0
+		there.origin[col] = from.keys.decode_s16(row+18+2*col)
+	var result := Aim.new()
+	var near := _off_attacker if reply else Vector3.ZERO
+	var far := Vector3.ZERO if reply else _off_defender
+	var rule: int = rules[int(reply)]
+	result.facing = rule>=Rules.FACING
+	match rule:
+		Rules.SCREEN: return null
+		Rules.ARENA,Rules.FACING:
+			near = Vector3.ZERO
+			far = near
+		Rules.WHOLE:
+			near += far
+			far = near
+	if result.prepare(there,view,near,far):
+		return result
+	return null
 
 
-func prepare_live(rigs: Array, winner: int) -> bool:
-	# Arrange the two real attack tracks around the engine's decision.
-	# Pair-specific timing has priority. The general cut is reconstructed.
+# Steps the shield has been up and has left, and where it stands.
+func ward(t: int) -> PackedInt32Array:
+	var i := clampi(t,0,guards.size()/5-1)*5
+	return guards.slice(i,i+5)
+
+
+# Work out a battle that has no recording of its own. The attack effects
+# of both cards are known; the director decides everything between them.
+func prepare_live(rigs: Array, winner: int, lead: Motion, ages: Vector2i, seed := 0) -> bool:
 	if winner<0 or winner>GUARDED or rigs.size()!=2:
 		return false
 	var a: int = rigs[0].model_id
@@ -208,117 +251,205 @@ func prepare_live(rigs: Array, winner: int) -> bool:
 	var right := lookup(1000+b)
 	if left.is_empty() or right.is_empty():
 		return false
+	# Some low-attack defenders lost to 558 before they could move. Their
+	# second survey against 072 has the counter.
+	if right[RETURN]<0:
+		right = PAIRS.get(72000+b,[[]])[0]
+		if right.is_empty() and winner in [1,2]:
+			return false
 	_measured_pair = 0
 	fighters = Vector2i(a,b)
 	composed = true
-	strike.load_striker(a)
-	var answer := winner!=0
-	var hit: int = left[TRACKS+1][0]
-	var source: Array = left[TRACKS]
-	if not _strike_clock(0,a,left):
-		return false
-	var attacker: Array = [source[0],FMMonsterRig.ATTACK,source[2],source[3],FMMonsterRig.IDLE,-1]
-	if winner==GUARDED:
-		return _guard(rigs,left,attacker)
-	var defender: Array = []
-	var turn := -1
-	var riposte := -1
-	var fall: int = maxi(hit+1,left[FALL] if left[WINNER]==0 else maxi(source[3],hit+rigs[1].lengths[4]))
-	if answer:
-		var settle: int = hit+maxi(1,rigs[1].lengths[FMMonsterRig.HIT])
-		var impacts := _reaction(left,0,false,left[COUNT])
-		if not impacts.is_empty():
-			settle = maxi(settle,impacts[-3]+maxi(1,rigs[1].lengths[FMMonsterRig.HIT]))
-		# Some low-attack defenders lost to 558 before they could move.
-		# Their second survey against 072 captures the reverse-side clip.
-		var override_data := ""
-		if right[RETURN]<0:
-			var alternate: Array = PAIRS.get(72000+b,[])
-			if alternate.is_empty():
-				return false
-			right = alternate[0]
-			override_data = alternate[1]
-		counter.load_defender(b)
-		var wait: int = right[RETURN]-right[TRACKS+1][3]
-		turn = maxi(settle,source[3])+maxi(8,wait)
-		defender = impacts
-		# The command offsets are relative to the camera turn.
-		var delta: int = turn-right[RETURN]
-		if not _strike_clock(1,1000+b,right,override_data):
-			return false
-		var reply: Array = right[TRACKS+1]
-		defender.append_array([settle,FMMonsterRig.IDLE,-1,delta+reply[6],FMMonsterRig.ATTACK,0,
-				delta+reply[9],FMMonsterRig.IDLE,-1])
-		var reactions: Array = right[TRACKS]
-		for i in range(6,reactions.size(),3):
-			attacker.append_array([delta+reactions[i],reactions[i+1],0])
-		riposte = delta+reactions[6]
-		fall = delta+right[FALL]
-
+	rules = [Rules.of(a,false),Rules.of(b,true)]
+	# The first strike of 558 was measured against every defender.
+	var source := left
+	if a==558 and b!=9:
+		strike.load_ribbons(b)
+		source = lookup(1000+b)
 	else:
-		defender = _reaction(left,0,true,fall)
-	var final_blow: int = defender[-3] if winner==0 else attacker[-3]
-	var light: int = maxi(fall+1,final_blow+maxi(1,rigs[1 if winner==0 else 0].lengths[FMMonsterRig.DEFEAT]))
+		strike.load_striker(a)
+	strike_view = Motion.new()
+	if not strike_view.decode(source[-1],source[COUNT]):
+		return false
+	var answer := winner in [1,2]
+	if answer:
+		counter.load_defender(b)
+		counter_view = Motion.new()
+		counter_from = right[RETURN]
+		if not counter_view.decode(right[-1],right[COUNT]):
+			return false
+	return _direct(rigs,winner,lead,ages,seed)
+
+
+func _direct(rigs: Array, winner: int, lead: Motion, ages: Vector2i, seed: int) -> bool:
+	var director := Director.new()
+	director.prepare(rigs,winner,seed)
+	director.open(ages)
+	var views := []
+	var poses_at := PackedInt32Array()
+	var wards := PackedInt32Array()
+	var falls := [Vector3i.ZERO,Vector3i.ZERO]
+	var extra := OUTRO+1
+	var last := PackedInt32Array()
+	while extra>0 and director.tick<6000:
+		if director.phase>=40:
+			extra -= 1
+		director.advance()
+		var view := director.camera.view()
+		if not view.is_empty():
+			last = view
+		views.append(last)
+		for model in director.fighters:
+			poses_at.append_array([model.clip-1,model.time,model.entry_clip-1,model.entry_time])
+		if winner==GUARDED:
+			var middle := director.fighters[1].center
+			wards.append_array([director.shield_step,director.shield_left,middle.x,middle.y,middle.z])
+		if director.entered.get(12,-1)==director.tick and fighters.y!=9 and fighters.x!=558:
+			_off_defender = Vector3(director.fighters[1].center)-REFERENCE_DEFENDER
+		if director.entered.get(16,-1)==director.tick and fighters.x!=558:
+			_off_attacker = Vector3(director.fighters[0].center)-REFERENCE_ATTACKER
+		if director.entered.get(22,-1)==director.tick:
+			falls[0] = director.fighters[1 if winner==0 else 0].center
+		if director.entered.get(26,-1)==director.tick:
+			falls[1] = director.fighters[1].center
+	var at := director.entered
+	if not at.has(40):
+		return false
+	shield = director.shield
+	# From steps to ticks. A crowded effect holds a step for longer; how
+	# long depends on the opponent, so that a recording runs at its own
+	# pace. "cues" is the tick of the recording that shows the same step.
+	passes.clear()
+	cues.clear()
+	var ticks := {}
+	var struck := fighters.y==9 or fighters.x==558
+	var answered := fighters.x==558
+	var strikes := {} if fighters.x==558 and fighters.y!=9 else Lags.STRIKES
+	var strike_ticks := Lags.first_ticks(strikes,fighters.x,views.size())
+	var reply_ticks := Lags.first_ticks(Lags.COUNTERS,fighters.y,views.size())
+	var lit := _clock(fighters.x,fighters.y,winner)
+	var next: int = at[12]
+	while next<views.size():
+		var tick := passes.size()
+		for stage in at:
+			if at[stage]==next and not ticks.has(stage):
+				ticks[stage] = tick
+		var held := false
+		if tick>0:
+			if next<=at.get(14,at.get(20,at.get(30,0))):
+				held = Lags.held(strikes if struck else Lags.USUAL_STRIKES,fighters.x,tick)
+			elif at.has(16) and next>at[16] and next<=at[20]:
+				held = Lags.held(Lags.COUNTERS if answered else Lags.USUAL_COUNTERS,fighters.y,tick-ticks[16])
+			elif at.has(22) and next>at[22] and next<=at[23]:
+				held = _still(lit,tick-ticks[22])
+			elif winner==2 and next>at[26] and next<=at[27]:
+				held = _still(lit,tick-ticks[26])
+		var step: int = passes[-1] if held else next
+		passes.append(step)
+		if not at.has(16) or step<at[16]:
+			cues.append(tick if struck else strike_ticks[step-at[12]])
+		else:
+			cues.append(tick-ticks[16] if answered else reply_ticks[step-at[16]])
+		if not held:
+			next += 1
+	meta = [ticks[40],winner,ticks[13],ticks.get(16,-1),ticks.get(17,-1),ticks.get(20,ticks.get(30,-1)),
+			ticks.get(21,ticks.get(31,-1)),ticks.get(22,-1),ticks.get(23,ticks.get(32,-1)),ticks.get(24,-1),
+			ticks.get(25,-1),ticks.get(26,ticks.get(33,-1)),0,[],[]]
+	stances.resize(passes.size()*STANCE)
+	guards.resize(passes.size()*5 if winner==GUARDED else 0)
+	var rows := PackedByteArray()
+	rows.resize(passes.size()*32)
+	for tick in passes.size():
+		var from: int = passes[tick]
+		for i in STANCE:
+			stances[tick*STANCE+i] = poses_at[from*STANCE+i]
+		for i in (5 if winner==GUARDED else 0):
+			guards[tick*5+i] = wards[from*5+i]
+		_write_view(rows,tick,views[from])
+		var light: Motion
+		var index := cues[tick]
+		if from<at.get(14,at.get(20,at.get(30,0))):
+			light = strike_view
+		elif at.has(16) and from>=at[16] and from<at[20]:
+			light = counter_view
+			index += counter_from
+		if light and index<light.frames:
+			for i in 8:
+				rows[tick*32+24+i] = light.keys[index*32+24+i]
+	camera.keys = rows
+	camera.frames = passes.size()
+	for slot in 2:
+		_mark(slot)
+	_open(director,views,lead,ages)
+	flare = null
+	second = null
+	if winner!=GUARDED:
+		flare = Flare.new()
+		flare.prepare(fighters.x*1000+fighters.y,Vector3(falls[0].x,0,falls[0].z),lit)
 	if winner==2:
-		light = maxi(light,defender[-3]+1)
-		defender.append_array([light,5,0])
-	var vanish := light+10
-	var orbit := vanish+120
-	var cheer := orbit+52
-	var fade := cheer+30
-	if winner!=2:
-		var track := attacker if winner==0 else defender
-		cheer = maxi(cheer,track[-3]+1)
-		track.append_array([cheer,6,0])
-		var end: int = cheer+maxi(1,rigs[winner].lengths[6]-1)
-		track.append_array([end,0,-1])
-		fade = end+32
-	meta = [fade+65,winner,hit,turn,riposte,fall,light,vanish,orbit,
-			cheer if winner!=2 else -1,fade-30,fade,0,attacker,defender]
-	_make_flare(a,b)
-	return _camera_path(left,right)
-
-
-func _camera_path(left: Array, right: Array) -> bool:
-	var back := Motion.new()
-	if not camera.decode(left[-1],left[COUNT]) or not back.decode(right[-1],right[COUNT]):
-		return false
-	# The first shot tracks the real attacker. Where available, cut to
-	# the defender's own counter shot. Use a matching victory-side orbit.
-	var winner: int = meta[WINNER]
-	var closing := left if winner==0 else right
-	if closing[WINNER]!=winner:
-		closing = lookup([1,1001,9][winner])
-	var end := Motion.new()
-	if not end.decode(closing[-1],closing[COUNT]):
-		return false
-	var out := PackedByteArray()
-	out.resize(meta[COUNT]*32)
-	for t in meta[COUNT]:
-		var basis := camera
-		var frame: int = t
-		if t>=meta[FALL]:
-			basis = end
-			var from := [FALL,VANISH,ORBIT,FADE,COUNT] if winner==2 else [FALL,VANISH,ORBIT,CHEER,FADE,COUNT]
-			for n in range(1,from.size()):
-				var start_index: int = from[n-1]
-				var stop_index: int = from[n]
-				if t<meta[stop_index]:
-					frame = closing[start_index]+(t-meta[start_index])*(closing[stop_index]-closing[start_index])/maxi(1,meta[stop_index]-meta[start_index])
-					break
-		elif meta[RETURN]>=0 and t>=meta[RETURN] and right[RETURN]>=0:
-			basis = back
-			frame = right[RETURN]+t-meta[RETURN]
-		elif meta[RETURN]>=0 and t>=left[IMPACT]:
-			basis = back
-			var final: int = right[RETURN] if right[RETURN]>=0 else right[FALL]
-			frame = right[IMPACT]+(t-left[IMPACT])*(final-right[IMPACT])/maxi(1,meta[RETURN]-left[IMPACT])
-		var index := clampi(frame,0,basis.frames-1)*32
-		for byte in 32:
-			out[t*32+byte] = basis.keys[index+byte]
-	camera.keys = out
-	camera.frames = meta[COUNT]
+		_second_flare(falls[1],lit)
 	return true
+
+
+static func _write_view(rows: PackedByteArray, tick: int, view: PackedInt32Array) -> void:
+	for i in 12:
+		rows.encode_s16(tick*32+2*i,view[i])
+	for i in 8:
+		rows[tick*32+24+i] = DAYLIGHT[i]
+
+
+# The entrance as it was recorded, and the way from it to the attack.
+func _open(director: Director, views: Array, lead: Motion, ages: Vector2i) -> void:
+	var at := director.entered
+	var start: int = at[6]
+	opening = [at[7]-start,at[9]-at[7],at[12]-at[9]+1,ages.x,0]
+	var period: int = director.fighters[1].length(Director.Fighter.IDLE)/16
+	opening[4] = posmod(ages.y+opening[0]+opening[1],period)
+	var count: int = 48+at[12]-start+1
+	var rows := lead.keys.slice(0,32*48)
+	rows.resize(count*32)
+	for tick in range(48,count):
+		_write_view(rows,tick,views[start+tick-48])
+	entrance.keys = rows
+	entrance.frames = count
+
+
+# The steps of the lights around a loser. While the most of them are
+# up, the original needs three fields for a step in place of two. Where
+# that begins differs from battle to battle; this is the middle of 274.
+static func _clock(attacker: int, defender: int, winner: int) -> PackedByteArray:
+	var id := attacker if defender==9 and winner==0 else (1000+defender if attacker==558 and winner!=0 else 0)
+	if TIMING.has(id):
+		return steps(TIMING[id])
+	var result := PackedByteArray()
+	var step := 0
+	for tick in 109:
+		if tick<38 or tick>77 or (tick-38)%3:
+			step += 1
+		result.append(step)
+	return result
+
+
+static func _still(clock: PackedByteArray, tick: int) -> bool:
+	return tick>0 and tick<clock.size() and clock[tick]==clock[tick-1]
+
+
+func _second_flare(middle: Vector3, clock: PackedByteArray) -> void:
+	second = Flare.new()
+	second.prepare(fighters.y*1000+fighters.x,Vector3(middle.x,0,middle.z),clock)
+
+
+# Where each clip starts, in the format of the recorded battles.
+func _mark(slot: int) -> void:
+	var track := []
+	var shown := -1 if slot==0 else FMMonsterRig.IDLE
+	for tick in meta[COUNT]:
+		var i: int = tick*STANCE+4*slot
+		var clip := stances[i]
+		if clip!=shown and not (slot==0 and tick==0 and clip==FMMonsterRig.IDLE):
+			track.append_array([tick,clip,maxi(0,stances[i+3]/16) if stances[i+3]>=0 else -1])
+			shown = clip
+	meta[TRACKS+slot] = track
 
 
 # Pose queue intervals relative to the first return command. The
@@ -400,6 +531,10 @@ func _shown_before(slot: int, track: Array, j: int) -> int:
 
 
 func sample(rig: FMMonsterRig, slot: int, t: int) -> void:
+	if composed:
+		var i := clampi(t,0,stances.size()/STANCE-1)*STANCE+4*slot
+		rig.sample(stances[i],stances[i+1]/16.0,stances[i+3]/16.0,stances[i+2],slot==1,{},-1,Transform3D.IDENTITY,true)
+		return
 	if _measured_pair and meta[RETURN]>=0:
 		t = _return_pose(slot,t)
 	if slot==1 and meta[RETURN]>=0 and RETURN_LAG.has(rig.model_id):
@@ -412,31 +547,6 @@ func sample(rig: FMMonsterRig, slot: int, t: int) -> void:
 	while j>=0 and track[j]>t:
 		j -= 3
 	var clip: int = track[j+1] if j>=0 else FMMonsterRig.IDLE
-	if composed:
-		var local: int = t-track[j] if j>=0 else t
-		var previous := FMMonsterRig.IDLE
-		var initial := -1
-		if j>=3:
-			previous = track[j-2]
-			initial = mini(track[j]-track[j-3],maxi(0,rig.lengths[previous]-1))
-		elif j==0:
-			initial = maxi(0,track[2])
-		if clip==FMMonsterRig.ATTACK and strikes[slot]!=null:
-			var clock: float = strikes[slot].age(slot,slot*6,local)
-			if slot==0:
-				initial = int(strikes[0].age(0,0,-1))
-			else:
-				initial = posmod(track[j]-track[j-3]-1,maxi(1,rig.lengths[FMMonsterRig.IDLE]))
-			rig.sample(clip,clock,initial,FMMonsterRig.IDLE,slot==1)
-			return
-		if clip==FMMonsterRig.IDLE:
-			local = posmod(local,maxi(1,rig.lengths[clip]))
-		elif clip in [FMMonsterRig.HIT,FMMonsterRig.GUARD] and local>=rig.lengths[clip]:
-			local = posmod(local,maxi(1,rig.lengths[clip]))
-		else:
-			local = mini(local,maxi(0,rig.lengths[clip]-1))
-		rig.sample(clip,local,initial,previous,slot==1)
-		return
 	# A delayed first command can leave the attacker idling for a
 	# frame. Use its own entry pose, not the defender's idle age.
 	if j<0 and slot==0:

@@ -101,13 +101,15 @@ static func _compose(parent: Transform3D, local: Transform3D) -> Transform3D:
 	# A scaled Q12 product can exceed float32's 24 significant bits.
 	# Rounding a dot product just below a multiple of 4096 shifts the
 	# joint by a unit. Accumulate the three terms before the shift.
+	# The console keeps each term in 16 bits, so a limb grows at most
+	# eightfold (card 235).
 	var m := Basis()
 	var rows := parent.basis.transposed()
 	for row in 3:
 		var a := Vector3i(rows[row]*4096.0)
 		for c in 3:
 			var b := Vector3i(local.basis[c]*4096.0)
-			m[c][row] = ((a.x*b.x+a.y*b.y+a.z*b.z)>>12)/4096.0
+			m[c][row] = clampi((a.x*b.x+a.y*b.y+a.z*b.z)>>12,-32768,32767)/4096.0
 	return Transform3D(m,(parent*local.origin).floor())
 
 
@@ -233,7 +235,8 @@ func sample(clip: int, time: float, entry_tick := -1.0, entry_clip := IDLE, oppo
 		var local := rest[i]
 		if not tracks[i].is_empty():
 			var seq: Array = tracks[i][clip]
-			var continuing := seq.is_empty() and clip==SUMMON
+			# A channel without commands for this clip goes on with idling.
+			var continuing := seq.is_empty() and (clip==SUMMON or (clip!=IDLE and entry_clip==IDLE))
 			if seq.is_empty():
 				seq = tracks[i][IDLE]
 			# A stationary channel retains its loaded transform until

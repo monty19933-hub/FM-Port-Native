@@ -427,7 +427,7 @@ func models() -> void:
 			info.mesh = box
 		if not stage.prepare_live(0):
 			continue
-		var last: int = stage.finale.meta[FMMonsterArena.Finish.COUNT]
+		var last := stage.finale.length()
 		for t in range(0,last,maxi(1,last/int(option("steps","24")))):
 			await sample("",stage.resolution(t))
 		if i<4:

@@ -1040,14 +1040,25 @@ func prepare_finish(winner: int) -> bool:
 	return true
 
 
-func prepare_live(winner: int) -> bool:
-	if prepare_finish(winner):
-		return true
+# Every battle is worked out from both cards. The recordings remain as
+# the reference that the tests hold it against.
+func prepare_live(winner: int, seed := 0) -> bool:
+	_shadow_history = [[],[]]
+	finale = null
 	if rigs.size()!=2 or not _director():
 		return false
 	var path := Finish.new()
-	if not path.prepare_live(rigs,winner):
-		return false
+	# How far both are into their idle motion when the entrance begins.
+	var lead: Array = focus[0].info
+	var ages := Vector2i(summon_entry(0),summon_entry(1))
+	if rigs[1].model_id==9:
+		ages.y -= lead[3]+lead[4]
+	else:
+		var reference := Motion.new()
+		reference.load_card(558)
+		ages.y -= reference.info[3]+int(focus[1].info[6])
+	if not path.prepare_live(rigs,winner,focus[0],ages,seed):
+		return prepare_finish(winner)
 	finale = path
 	return true
 
@@ -1068,20 +1079,15 @@ func _keep_beside(draw: Callable, tick: int) -> void:
 func resolution(t: int) -> Image:
 	var meta: Array = finale.meta
 	var winner: int = meta[Finish.WINNER]
-	var end: int = meta[Finish.COUNT]
-	var cut: int = meta[Finish.RETURN]
-	if cut<0:
-		cut = meta[Finish.FALL] if winner==Finish.GUARDED else meta[Finish.LIGHT]
-	if t<cut:
-		t = finale.strike.display_tick(t)
-	elif meta[Finish.RETURN]>=0:
-		t = cut+finale.counter.display_tick(t-cut)
-	var replying: bool = meta[Finish.RETURN]>=0 and t>=meta[Finish.RETURN]
+	var end := finale.length()
+	var shown := finale.shown(t)
+	t = shown.x
+	var effect_tick := shown.y
+	var replying := shown.z==1
 	var projected := finale.counter if replying else finale.strike
-	var effect_tick := t-cut if replying else t
 	if projected.needs_previous(effect_tick):
 		_keep_beside(resolution,t-1)
-	var flash: int = t-meta[Finish.VANISH]
+	var flash: int = t-meta[Finish.VANISH] if meta[Finish.VANISH]>=0 else -1
 	var closing: int = t-meta[Finish.FADE]
 	var lengths := directions()
 	var index := INTRO+lengths.x+lengths.y+lengths.z+t
@@ -1094,7 +1100,7 @@ func resolution(t: int) -> Image:
 	torch = 0
 	var measured := projected.ticks>0
 	_projected_shell = false
-	var layered: bool = measured and projected.enqueue(self,effect_tick)
+	var layered: bool = measured and projected.enqueue(self,effect_tick,finale.aim(effect_tick,replying,camera_space))
 	if layered:
 		# A spell's own backdrop fills the last bucket of the ordering
 		# table: over the arena, but under both shadows.
@@ -1106,19 +1112,29 @@ func resolution(t: int) -> Image:
 			painted += 1
 		_ordered = _ordered.slice(painted)
 		framebuffer_texture = false
+	# After a tie the defender dissolves in the time in which a victor
+	# would fade. A shield is given up before its bearer and the attacker.
+	var lights := finale.flare
+	if winner==2 and closing>=0:
+		lights = finale.second
+		flash = closing
 	var opacity := [-1,-1]
 	for slot in 2:
-		if flash<0 and closing<0:
-			opacity[slot] = finale.veil(slot,t)
-		if winner!=Finish.GUARDED and slot!=winner:
-			if flash>=0 and finale.flare:
-				opacity[slot] = finale.flare.opacity(flash)
-			elif flash>=76:
-				opacity[slot] = 0
-			elif flash>=0:
-				opacity[slot] = maxi(2,128-flash*2+maxi(0,flash-33)/6*4)
+		if winner==Finish.GUARDED:
+			var since: int = t-meta[Finish.LIGHT if slot==1 else Finish.FADE]
+			if since>=0:
+				opacity[slot] = maxi(0,126-2*since)
+		elif winner==2 and slot==1 and closing<0:
+			pass
+		elif winner==2 and slot==0 and closing>=0:
+			opacity[slot] = 0
+		elif slot!=winner:
+			if flash>=0:
+				opacity[slot] = lights.opacity(flash)
 		elif closing>=0:
 			opacity[slot] = maxi(0,128-2*closing)
+		if flash<0 and closing<0 and opacity[slot]<0:
+			opacity[slot] = finale.veil(slot,t)
 		if opacity[slot]!=0:
 			_pose_shadow(slot,index,lengths,opacity[slot])
 	var far := 0 if camera_space.basis.z.z>0 else 1
@@ -1128,16 +1144,20 @@ func resolution(t: int) -> Image:
 	var particle_tick := t+1 if finale.extended else t
 	if not measured:
 		fx.draw(self,particle_tick,false)
-	var dissolve: bool = flash>=0 and finale.flare!=null and flash<maxi(finale.flare.clock.size(),finale.flare.halo_count)
-	framebuffer_texture = dissolve or layered
+	var dissolve: bool = flash>=0 and lights!=null and flash<maxi(lights.clock.size(),lights.halo_count)
+	var shielded := false
+	if finale.shield and winner==Finish.GUARDED:
+		var ward := finale.ward(t)
+		shielded = finale.shield.enqueue(self,Vector3i(ward[2],ward[3],ward[4]),ward[0],ward[1])
+	framebuffer_texture = dissolve or layered or shielded
 	for slot in [far,1-far]:
 		if opacity[slot]!=0:
 			_directed_pose(slot,opacity[slot])
 	_projected_shell = false
 	if dissolve:
-		finale.flare.enqueue(self,flash)
-		finale.flare.queue_halo(self,flash)
-	if dissolve or layered:
+		lights.enqueue(self,flash)
+		lights.queue_halo(self,flash)
+	if dissolve or layered or shielded:
 		_ordered.sort_custom(func(a,b):return a[0]>b[0])
 		for item in _ordered:
 			if item[1]==4:
@@ -1146,9 +1166,11 @@ func resolution(t: int) -> Image:
 				surface_8bit = item[5]
 				_lit_face(item[2],item[6])
 			elif item[1]==7:
-				projected.paint(self,item[2])
+				projected.paint(self,item[2],item[3] if item.size()>3 else PackedInt32Array())
+			elif item[1]==8:
+				Finish.Shield.paint(self,item)
 			else:
-				finale.flare.paint(self,item)
+				lights.paint(self,item)
 		_ordered.clear()
 		framebuffer_texture = false
 		if layered and not _drawing_beside:
@@ -1163,8 +1185,6 @@ func resolution(t: int) -> Image:
 		_beam(t)
 	if replying and not measured and not finale.extended and rigs[1].model_id==9:
 		_beam(t-meta[Finish.RETURN])
-	if winner!=Finish.GUARDED and not finale.flare and flash>=0 and flash<DISSOLVE:
-		_dissolve(flash)
 	if t>=end-26:
 		_fade_stage(t-end+26,true)
 	return image()

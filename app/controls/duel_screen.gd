@@ -431,7 +431,7 @@ func play_events(payload: Dictionary, input_id: String, done: Callable) -> void:
 			var outcome := 2 if battle.lost[0] and battle.lost[1] else (0 if battle.lost[0] else 1)
 			if not (battle.lost[0] or battle.lost[1]):
 				outcome = Finish.GUARDED
-			if not _finish_sequence(sequence,outcome):
+			if not _finish_sequence(sequence,outcome,int(battle.get("seed",0))):
 				_survey(sequence)
 		# Square substitutes the arena for the card cut. Returning to
 		# the field must not repeat the attack, LP hit or sound.
@@ -526,6 +526,9 @@ func _motion_cues(slot: int, cues: Array) -> void:
 	var marks := path.meta
 	var track: Array = marks[Finish.TRACKS+slot]
 	var rig := arena.rigs[slot]
+	if path.composed:
+		path.sounds(rig,slot,cues)
+		return
 	for j in range(-3*slot,track.size(),3):
 		var motion: int = track[j+1] if j>=0 else FMMonsterRig.IDLE
 		var start: int = track[j] if j>=0 else 0
@@ -536,10 +539,8 @@ func _motion_cues(slot: int, cues: Array) -> void:
 		var prev := -1.0
 		for t in range(start,stop):
 			var age := float(t-start)
-			if not path.composed and path.poses.starts[slot].has(j):
+			if path.poses.starts[slot].has(j):
 				age = path.poses.age(slot,j,t-start)
-			elif motion==FMMonsterRig.ATTACK and path.composed and path.strikes[slot]!=null:
-				age = path.strikes[slot].age(slot,slot*6,t-start)
 			elif motion in [FMMonsterRig.IDLE,FMMonsterRig.HIT,FMMonsterRig.GUARD]:
 				age = fposmod(age,maxi(1,rig.lengths[motion]))
 			if age+1<prev or (j<0 and t==start):
@@ -550,19 +551,21 @@ func _motion_cues(slot: int, cues: Array) -> void:
 			prev = age
 
 
-func _finish_sequence(sequence: Array[Dictionary], winner: int) -> bool:
-	if not arena.prepare_live(winner):
+func _finish_sequence(sequence: Array[Dictionary], winner: int, seed := 0) -> bool:
+	if not arena.prepare_live(winner,seed):
 		return false
 	_survey(sequence)
 	var marks: Array = arena.finale.meta
 	var attack: Dictionary = sequence[2]
 	attack.finish = true
-	attack.length = marks[Finish.COUNT]
+	attack.length = arena.finale.length()
 	attack.cues = []
 	for slot in 2:
 		_motion_cues(slot,attack.cues)
 	if marks[Finish.VANISH]>=0 and arena.finale.flare:
 		_pillars(attack.cues,marks[Finish.VANISH],arena.finale.flare.clock)
+	if arena.finale.second:
+		_pillars(attack.cues,marks[Finish.FADE],arena.finale.second.clock)
 	attack.cues.sort_custom(func(a,b):return a[0]<b[0])
 	sequence.resize(3)
 	return true

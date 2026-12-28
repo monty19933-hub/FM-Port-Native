@@ -289,6 +289,7 @@ if [ -f "$repo_root/app/project.godot" ]; then
   else
     if [ "$only_graphical" != 1 ]; then
       start_check model FM_MONSTER_OK 600 monster_smoke
+      start_check battle FM_BATTLE_OK 0 battle_smoke
       start_check frames FM_STORY_FRAMES_OK 0 story_frames_smoke
       start_check stage FM_STORY_STAGE_OK 0 story_stage_smoke
       start_check story FM_PACK_CAMPAIGN_OK 600 pack_campaign_smoke
@@ -325,6 +326,7 @@ if [ -f "$repo_root/app/project.godot" ]; then
       start_check solo-1 FM_SOLO_OK 0 solo_smoke --duels=12:3,30:4 --moves=40
       start_check solo-2 FM_SOLO_OK 0 solo_smoke --duels=7:4,21:9 --moves=40
       start_check solo-3 FM_SOLO_OK 0 solo_smoke --duels=1:5,38:6 --moves=40
+      start_check solo-calm FM_SOLO_OK 0 solo_smoke --calm --duels=11:33 --moves=70
       finish_checks
     fi
     if [ "${FM_FULL_STORY:-0}" = 1 ] && [ "$only_graphical" != 1 ]; then

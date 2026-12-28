@@ -34,7 +34,7 @@ func begin(source: FMMonsterArena, cache: String, full := false, survey := false
 		var lengths := source.directions()
 		contact_start = FMMonsterArena.INTRO+source.opening_shift+lengths.x+lengths.y+lengths.z
 		if source.rigs.size()>1:
-			contact_count = source.finale.meta[0] if source.finale else source.focus[0].info[2]
+			contact_count = source.finale.length() if source.finale else source.focus[0].info[2]
 	var ids := source.rigs.map(func(r): return r.model_id)
 	for i in mini(LANES,maxi(1,OS.get_processor_count()-1)):
 		var worker := FMMonsterArena.new()

@@ -107,9 +107,8 @@ These corrections came from it and apply to both modes:
 - Random sparks and rays use this engine's own stream, so single points of
   light sit elsewhere.
 - Waiting for the disc is shorter. An attack starts up to 17 fields sooner.
-- With several marked cards the others dim one field later.
-- When the computer replaces its own monster on a full field, the original
-  waits 18 fields longer after the choice of the space.
+- With several marked cards the others dim one field later. In the original
+  they do so before any other answer to a button is seen.
 
 ## Tests
 

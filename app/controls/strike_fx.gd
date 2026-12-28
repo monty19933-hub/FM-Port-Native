@@ -16,10 +16,13 @@ func prepare(id: int, extended := false) -> bool:
 	return data.size()==item[1]
 
 
-func _line(arena, at: int) -> void:
+func _line(arena, at: int, moved := PackedInt32Array()) -> void:
 	var pixels: PackedInt32Array = arena.pixels
 	var a := Vector2i(data.decode_s16(at+3),data.decode_s16(at+5))
 	var b := Vector2i(data.decode_s16(at+10),data.decode_s16(at+12))
+	if not moved.is_empty():
+		a = Vector2i(moved[0],moved[1])
+		b = Vector2i(moved[2],moved[3])
 	var delta := b-a
 	var count := maxi(absi(delta.x),absi(delta.y))
 	if count==0:

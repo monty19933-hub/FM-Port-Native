@@ -324,12 +324,10 @@ func _check_guards(cache: String) -> void:
 
 
 func _check_repeated(cache: String) -> void:
-	# Exercise direct pairs and the generic director. The latter must
-	# preserve the same result when selecting a different rival.
-	for example in [[17,1,1,false],[17,72,0,false],[17,19,2,false],[52,52,2,false],
-			[19,52,1,false],[17,5,1,true],[19,6,0,true],[52,6,1,true],
-			[17,52,2,true],[225,1,1,true],[359,72,0,true],[1,269,1,true],
-			[52,72,3,true],[710,1,3,true],[1,19,1,true],[72,17,1,false],[72,72,2,false]]:
+	# Repeated hits in both roles, held defenses and ties, among them pairs
+	# that were recorded and others that were not.
+	for example in [[17,1,1],[17,72,0],[17,19,2],[52,52,2],[19,52,1],[17,5,1],[19,6,0],[52,6,1],
+			[17,52,2],[225,1,1],[359,72,0],[1,269,1],[52,72,3],[710,1,3],[1,19,1],[72,17,1],[72,72,2]]:
 		var arena := FMMonsterArena.new()
 		var pair: Array = example.slice(0,2)
 		var outcome: int = example[2]
@@ -337,7 +335,7 @@ func _check_repeated(cache: String) -> void:
 			check(false,"Multi-hit setup "+str(pair))
 			continue
 		var path := arena.finale
-		check(path.composed==example[3] and path.meta[1]==outcome,"Lost result "+str(pair))
+		check(path.composed and path.meta[1]==outcome,"Lost result "+str(pair))
 		for slot in 2:
 			var track: Array = path.meta[13+slot]
 			var calls := 0
@@ -379,11 +377,11 @@ func _check_matchups(cache: String) -> void:
 		check(not other.prepare(key/1000,key%1000,(path.meta[1]+1)%3),"Result mismatch")
 	check(count==97697 and outcomes==[14,53,10] and digest.finish().hex_encode()=="1d7a47b5b43be6160024bdc33d135cf27acd5295d657d0b28817d0ef727f7f0c","Two-variable camera keys")
 	check(clock.finish().hex_encode()=="bbe82cfb2e5f89649921dd133b15ba79c48d1f0edb6b5c390aa5b3828209ae17","Two-variable clocks")
-	for sample in [[1,2,0,false],[1,1,2,false],[2,1,1,false],[3,2,0,true],[3,3,2,true],[10,1,1,true]]:
+	for sample in [[1,2,0],[1,1,2],[2,1,1],[3,2,0],[3,3,2],[10,1,1]]:
 		var arena := FMMonsterArena.new()
 		check(arena.prepare(cache,sample.slice(0,2)) and arena.prepare_live(sample[2]),"Matchup setup")
 		var path := arena.finale
-		check(path.composed==sample[3] and path.meta[1]==sample[2],"Outcome changed")
+		check(path.composed and path.meta[1]==sample[2],"Outcome changed")
 		check((path.meta[3]>0)==(sample[2]!=0),"Counter lost")
 		var shot := arena.contact(path.meta[7]+26).get_data()
 		check(arena.contact(0).get_data()!=shot and arena.contact(path.meta[7]+26).get_data()==shot,"Unstable seek")

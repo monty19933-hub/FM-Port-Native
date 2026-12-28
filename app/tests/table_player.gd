@@ -9,6 +9,8 @@ var rng := RandomNumberGenerator.new()
 var problems := PackedStringArray()
 ## Ends each scene without going through its fields.
 var quick := false
+## Fields that pass unseen between two looks at the table.
+var stride := 3
 ## Called with each scene that begins.
 var watch := Callable()
 ## Whether nobody plays at the table any more.
@@ -68,7 +70,7 @@ func settle() -> void:
 					watch.call(last)
 			t.elapsed = 1e4
 		else:
-			t.elapsed += 3
+			t.elapsed += stride
 		t._process(1.0/RATE)
 	check(false,"nothing happens any more in "+table.phase)
 

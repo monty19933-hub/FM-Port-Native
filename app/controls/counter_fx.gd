@@ -77,7 +77,8 @@ func needs_previous(tick: int) -> bool:
 	return false
 
 
-func enqueue(arena, tick: int) -> bool:
+# With an aim the packets are moved for a camera of their own.
+func enqueue(arena, tick: int, aim = null) -> bool:
 	if tick<0 or tick>=ticks:
 		return false
 	var base := (ticks+1)*4
@@ -99,7 +100,15 @@ func enqueue(arena, tick: int) -> bool:
 			depth -= 0x4000
 			if depth>=0x2000:
 				depth -= 0x4000
-		arena._ordered.append([((depth+366)<<20)+0xfffff-(i-first),7,i])
+		var item := [((depth+366)<<20)+0xfffff-(i-first),7,i]
+		# At a depth of 0 or 1 a piece lies on the glass, like a flash of light
+		# over the whole screen, and does not belong to the arena.
+		if aim and depth>1 and depth!=4095 and data[i]&127!=100 and (data[i]&127<91 or data[i]&127>94):
+			var points: PackedInt32Array = aim.corners(_corners(i),depth,aim.facing)
+			if not points.is_empty():
+				item[0] += (points[-1]-depth)<<20
+				item.append(points)
+		arena._ordered.append(item)
 		i += 18 if data[i]==0 else 40
 	return queued
 
@@ -108,11 +117,21 @@ func behind_shadows(i: int) -> bool:
 	return data.decode_s16(i+2)&0x3fff==4095
 
 
-func paint(arena, i: int) -> void:
+# Where the ends of a line or the corners of a face are on the screen.
+func _corners(i: int) -> PackedInt32Array:
+	var result := PackedInt32Array()
+	var step := 7 if data[i]==0 else 9
+	for corner in (2 if data[i]==0 else (3 if data[i]&128 else 4)):
+		result.append(data.decode_s16(i+7+step*corner))
+		result.append(data.decode_s16(i+9+step*corner))
+	return result
+
+
+func paint(arena, i: int, moved := PackedInt32Array()) -> void:
 	var bank := data[i]&127
 	var triangle := bool(data[i]&128)
 	if bank==0:
-		_line(arena,i+4)
+		_line(arena,i+4,moved)
 		return
 	var mode := data[i+1]&3
 	if bank==100:
@@ -178,7 +197,9 @@ func paint(arena, i: int) -> void:
 	var t := [palette]
 	for corner in (3 if triangle else 4):
 		var p := i+4+9*corner
-		t.append_array([data.decode_s16(p+3),data.decode_s16(p+5),data[p+7],data[p+8],data.decode_u32(p)&0xffffff])
+		var x := data.decode_s16(p+3) if moved.is_empty() else moved[2*corner]
+		var y := data.decode_s16(p+5) if moved.is_empty() else moved[2*corner+1]
+		t.append_array([x,y,data[p+7],data[p+8],data.decode_u32(p)&0xffffff])
 	if bank in [97,98,99]:
 		var plane := -6 if bank==99 else -5
 		arena._triangle(t,1,6,11,-1,128,-1,plane)

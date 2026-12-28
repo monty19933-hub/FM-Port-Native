@@ -5,6 +5,8 @@ extends SceneTree
 ## to card, and end up with what the engine says. Starts them from the Studio
 ## with a sample pack, so that decks can be chosen. Isolated files only.
 ## -- --duels=12:3,7:4 --moves=40   (opponent:seed)
+## With --calm the player holds the strongest monsters and never attacks, so
+## that the computer's field fills up and it has to give up a monster.
 const RATE := FMRetailTitleScreen.PRESENTATION_FRAME_RATE
 const Player := preload("res://tests/table_player.gd")
 ## Kinds of cards a deck needs so that every part of the table comes up.
@@ -17,6 +19,8 @@ var failures := 0
 var done := {}
 var scenes := {}
 var watched := Watch.new()
+var calm := false
+var given_up := 0
 
 
 ## Everything the engine or a script complains about.
@@ -30,6 +34,20 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 
+class Calm extends "res://tests/table_player.gd":
+	var pondered := 0
+
+	func waits() -> bool:
+		if table is FMSoloScreen and table._pondered:
+			pondered += 1
+		return super()
+
+	func choices() -> Array:
+		var list: Array = super()
+		var calm := list.filter(func(id: String) -> bool: return not id.get_slice(":",0) in ["attack","activate","chain"])
+		return calm if not calm.is_empty() else list
+
+
 func check(ok: bool, message: String) -> bool:
 	if not ok:
 		failures += 1
@@ -40,6 +58,11 @@ func check(ok: bool, message: String) -> bool:
 func watch(clip: Dictionary) -> void:
 	var title := str(clip.get("scene",clip.kind))
 	scenes[title] = scenes.get(title,0)+1
+	if calm and title=="gather" and table.mover==1:
+		var gives_up: bool = str(app.current_duel.opponent_actions[table.at].id).begins_with("cpu-replace")
+		check(player.pondered==(FMSoloScreen.PONDERS if gives_up else 0),"%s fields before %s"%[player.pondered,table.moves[table.at].id])
+		given_up += int(gives_up)
+		player.pondered = 0
 	for part in [rng.randf(),rng.randf()]:
 		var k := int(part*(int(clip.get("length",2))-1))
 		match clip.kind:
@@ -48,6 +71,14 @@ func watch(clip: Dictionary) -> void:
 
 
 func deck(custom: String) -> Array:
+	if calm:
+		var strong := []
+		for number in range(1,723):
+			var card: Dictionary = app.studio._lookup("retail:%04d"%number)
+			if card.get("kind","")=="monster":
+				strong.append([mini(int(card.attack),int(card.defense)),"retail:%04d"%number])
+		strong.sort_custom(func(a: Array, b: Array) -> bool: return a[0]>b[0] or a[0]==b[0] and a[1]<b[1])
+		return range(40).map(func(i: int) -> String: return strong[i/3][1])
 	var ids := [custom]
 	for number in SPECIAL:
 		ids.append("retail:%04d"%number)
@@ -204,9 +235,16 @@ func _run() -> void:
 			duels = Array(argument.trim_prefix("--duels=").split(","))
 		elif argument.begins_with("--moves="):
 			moves = int(argument.trim_prefix("--moves="))
+		elif argument=="--calm":
+			calm = true
+			player = Calm.new()
+			player.stride = 0
 	var cards := deck(app.studio.pack.cards[0].id)
 	for pair in duels:
 		await play(int(str(pair).get_slice(":",0)),int(str(pair).get_slice(":",1)),moves,manifest,cards)
+	if calm:
+		check(given_up>0,"the computer gave up no monster")
+		print("given up ",given_up)
 	print("moves ",done)
 	print("scenes ",scenes)
 	for complaint in watched.said:

@@ -312,18 +312,20 @@ func menus() -> void:
 
 
 func arena() -> void:
-	for pair in [[1,35],[558,119],[72,366],[9,1]]:
+	# Four wins, a defense behind each kind of shield, and a tie.
+	for item in [[1,35,0],[558,119,0],[72,366,0],[9,1,0],[156,32,3],[156,128,3],[3,3,2]]:
+		var pair: Array = item.slice(0,2)
 		var stage := FMMonsterArena.new()
-		if not stage.prepare(cache,pair) or not stage.prepare_live(0):
+		if not stage.prepare(cache,pair) or not stage.prepare_live(item[2]):
 			printerr("Cannot prepare arena ",pair)
 			failures += 1
 			continue
 		var tag := "arena-%d-%d-"%pair
 		for t in [20,120,200,230,260,300,340,380]:
 			await sample(tag+"%03d"%t,stage.directed(t))
-		var last: int = stage.finale.meta[FMMonsterArena.Finish.COUNT]
-		for i in 14:
-			var t := i*(last-1)/13
+		var last := stage.finale.length()
+		for i in 18:
+			var t := i*(last-1)/17
 			await sample(tag+"end%03d"%t,stage.resolution(t))
 
 
