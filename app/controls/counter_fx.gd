@@ -6,7 +6,27 @@ extends "res://controls/strike_fx.gd"
 const RETURN_FILE := "res://controls/counter_keys.fmfx"
 const STRIKE_FILE := "res://controls/impact_keys.fmfx"
 const RIBBON_FILE := "res://controls/ribbon_keys.fmfx"
+## Where those packets stood in the arena, for battles that look at them
+## through another camera: how far away each corner was, which the depth of
+## a packet tells only roughly, and the packets beside the recorded picture.
+const RETURN_PLACES := "res://controls/counter_places.fmfx"
+const STRIKE_PLACES := "res://controls/impact_places.fmfx"
+## What is known of a packet: nothing, that it turns to the camera, that it
+## stands in the arena, that it stays on the screen.
+enum {UNKNOWN,FACING,STANDING,GLASS}
+## What a replay with other random numbers shows in place of the recording.
+const REPLACED := 4
+## From this depth on a packet lies behind all else, wherever it stands.
+const BEHIND := 4000
+## Some effects spread their lights over the opponent: how far each corner
+## goes with its width, height and depth, in hundredths.
+const WIDENED := 1<<31
+var places := PackedByteArray()
+## The size of the opponent in the recording, if anything depends on it.
+var box := Vector3.ZERO
+var _wide := 0
 var _slot := 1
+var _clock := 0
 
 
 func load_defender(id: int) -> bool:
@@ -25,6 +45,9 @@ func _load_track(id: int, slot: int, path: String, tag: String) -> bool:
 	_slot = slot
 	ticks = 0
 	data.clear()
+	places.clear()
+	box = Vector3.ZERO
+	_wide = 0
 	if id<1 or id>722:
 		return false
 	var file := FileAccess.open(path,FileAccess.READ)
@@ -44,19 +67,80 @@ func _load_track(id: int, slot: int, path: String, tag: String) -> bool:
 		data.clear()
 		return false
 	ticks = count
+	_clock = size-count
 	return true
+
+
+# The places of the packets of the loaded track. The packets beside the
+# picture are put behind the others.
+func load_places(id: int) -> bool:
+	places.clear()
+	box = Vector3.ZERO
+	_wide = 0
+	if ticks==0 or id<1 or id>722:
+		return false
+	var file := FileAccess.open(RETURN_PLACES if _slot==1 else STRIKE_PLACES,FileAccess.READ)
+	if not file or file.get_buffer(4).get_string_from_ascii()!="FMP5":
+		return false
+	file.seek(4+16*id)
+	var count := file.get_32()
+	var size := file.get_32()
+	var start := file.get_32()
+	var length := file.get_32()
+	if count!=ticks or size<8+12*(count+1)+2*count or size>32*1024*1024 or start+length>file.get_length():
+		return false
+	file.seek(start)
+	var read := file.get_buffer(length).decompress(size,FileAccess.COMPRESSION_ZSTD)
+	if read.size()!=size:
+		return false
+	var beside := read.decode_u32(4)
+	var end := beside+read.decode_u32(8+8*count+4)
+	if beside>size or end>size or read.decode_u32(0)&WIDENED==0 and end!=size:
+		return false
+	if read.decode_u32(0)&WIDENED:
+		if end+8+4*(count+1)>size or end+8+4*(count+1)+read.decode_u32(end+8+4*count)!=size:
+			return false
+		_wide = end+8
+		box = Vector3(read.decode_s16(end),read.decode_s16(end+2),read.decode_s16(end+4))
+		read.encode_u32(0,read.decode_u32(0)&~WIDENED)
+	places = read
+	_beside = data.size()
+	data.append_array(read.slice(beside,end))
+	return true
+
+
+var _beside := 0
+
+
+## Whether anything is known of where the lights of a tick are.
+func placed(tick: int) -> bool:
+	if places.is_empty() or tick<0 or tick>=ticks:
+		return false
+	var row := 8+4*(ticks+1)+4*tick
+	return places.decode_u32(12+4*tick)>places.decode_u32(8+4*tick) or places.decode_u32(row+4)>places.decode_u32(row)
+
+
+## The step of the recording that a tick shows, counted from the launch on.
+func step_of(tick: int) -> int:
+	return places.decode_s16(8+12*(ticks+1)+2*clampi(tick,0,ticks-1))
+
+
+# The middle of the opponent in the recording after a step.
+func middle(step: int) -> Vector3:
+	var at := 8+12*(ticks+1)+2*ticks+6*clampi(step,0,places.decode_u32(0)-1)
+	return Vector3(places.decode_s16(at),places.decode_s16(at+2),places.decode_s16(at+4))
 
 
 # Resolve a field directly so seeks and skipped frames never need a
 # renderer history. Delays are relative to each side's own camera cut.
 func display_tick(tick: int) -> int:
 	if tick>=0 and tick<ticks:
-		return maxi(0,tick-(data[data.size()-ticks+tick]&127))
+		return maxi(0,tick-(data[_clock+tick]&127))
 	return tick
 
 
 func hides_stage(tick: int) -> bool:
-	return tick>=0 and tick<ticks and bool(data[data.size()-ticks+tick]&128)
+	return tick>=0 and tick<ticks and bool(data[_clock+tick]&128)
 
 
 ## Refraction drawn in the first of the two framebuffers. Its right edge
@@ -86,7 +170,32 @@ func enqueue(arena, tick: int, aim = null) -> bool:
 	var end := base+data.decode_u32(tick*4+4)
 	var first := i
 	var queued := false
+	var known := false
+	var number := -1
+	if aim and placed(tick):
+		aim.at = places.decode_u32(8+4*tick)
+		known = true
+		_open_wide(aim,tick)
 	while i<end:
+		number += 1
+		var kind := UNKNOWN
+		var spots := PackedVector3Array()
+		var pull := UNPULLED
+		var hub := Vector3.INF
+		if known:
+			var code := places.decode_s16(aim.at)
+			kind = code&3
+			aim.at += 2
+			if code==REPLACED:
+				i += 18 if data[i]==0 else 40
+				continue
+			if kind==FACING or kind==STANDING:
+				spots = _spots(aim,i,_base(i)+2*(code>>4),kind==STANDING)
+				if code&8:
+					hub = _hub(aim,spots[0].z)
+				pull = _pulls(aim,spots,kind) if code&4 else UNPULLED
+				if aim.wide_at<aim.wide_end:
+					pull = _spread(aim,number,pull,1 if kind==FACING else spots.size())
 		# Ambient lights belong to the measured defender, not the spell.
 		if (data[i]==95 and arena.rigs[1].model_id!=9) or ((data[i]&127)==96 and arena.rigs[0].model_id!=72):
 			i += 40
@@ -94,23 +203,151 @@ func enqueue(arena, tick: int, aim = null) -> bool:
 		if (data[i]&127)==96:
 			# Mutable state belongs to this raster worker, not the shared track.
 			arena._projected_shell = true
-		queued = true
-		var depth := data.decode_s16(i+2)
-		if depth>=0x4000:
-			depth -= 0x4000
-			if depth>=0x2000:
-				depth -= 0x4000
+		var depth := _depth(i)
 		var item := [((depth+366)<<20)+0xfffff-(i-first),7,i]
+		var points := PackedInt32Array()
+		if not spots.is_empty():
+			points = aim.place(spots,depth,kind==FACING,pull,hub)
+			if points.is_empty():
+				i += 18 if data[i]==0 else 40
+				continue
 		# At a depth of 0 or 1 a piece lies on the glass, like a flash of light
 		# over the whole screen, and does not belong to the arena.
-		if aim and depth>1 and depth!=4095 and data[i]&127!=100 and (data[i]&127<91 or data[i]&127>94):
-			var points: PackedInt32Array = aim.corners(_corners(i),depth,aim.facing)
-			if not points.is_empty():
-				item[0] += (points[-1]-depth)<<20
-				item.append(points)
+		elif aim and kind==UNKNOWN and depth>1 and depth<BEHIND and data[i]&127!=100 and (data[i]&127<91 or data[i]&127>94):
+			points = aim.corners(_corners(i),depth,aim.facing)
+		if not points.is_empty():
+			item[0] += (points[-1]-depth)<<20
+			item.append(points)
+		queued = true
 		arena._ordered.append(item)
 		i += 18 if data[i]==0 else 40
+	return (_enqueue_beside(arena,tick,aim,end-first,number+1) if known else false) or queued
+
+
+# What the recorded camera did not show and this one may.
+func _enqueue_beside(arena, tick: int, aim, before: int, number: int) -> bool:
+	var row := 8+4*(ticks+1)+4*tick
+	var i := _beside+places.decode_u32(row)
+	var end := _beside+places.decode_u32(row+4)
+	aim.at = places.decode_u32(row+4*(ticks+1))
+	var first := i-before
+	var queued := false
+	while i<end:
+		var code := places.decode_s16(aim.at)
+		var kind := code&3
+		aim.at += 2
+		var spots := PackedVector3Array()
+		for corner in _count(i):
+			spots.append(Vector3(places.decode_s16(aim.at),places.decode_s16(aim.at+2),places.decode_s16(aim.at+4)))
+			aim.at += 6
+		var hub := _hub(aim,spots[0].z) if code&8 else Vector3.INF
+		var pull := _pulls(aim,spots,kind) if code&4 else UNPULLED
+		if aim.wide_at<aim.wide_end:
+			pull = _spread(aim,number,pull,1 if kind==FACING else spots.size())
+		number += 1
+		var depth := _depth(i)
+		var points := PackedInt32Array()
+		if kind==GLASS:
+			for spot in spots:
+				points.append(int(spot.x))
+				points.append(int(spot.y))
+			points.append(depth)
+		else:
+			points = aim.place(spots,depth,kind==FACING,pull,hub)
+		if not points.is_empty():
+			arena._ordered.append([((points[-1]+366)<<20)+0xfffff-(i-first),7,i,points])
+			queued = true
+		i += 18 if data[i]==0 else 40
 	return queued
+
+
+# A line has two corners. Shaded triangles have a kind of their own.
+func _count(i: int) -> int:
+	return 2 if data[i]==0 else (3 if data[i]&128 or data[i]==97 else 4)
+
+
+func _depth(i: int) -> int:
+	var depth := data.decode_s16(i+2)
+	if depth>=0x4000:
+		depth -= 0x4000
+		if depth>=0x2000:
+			depth -= 0x4000
+	return depth
+
+
+# What the distances are listed from.
+func _base(i: int) -> int:
+	var depth := _depth(i)
+	return 0 if depth>=BEHIND else 4*depth
+
+
+# The corners of a packet as the recorded camera had them before it. The
+# first is `away`; how far the others are is listed, or else the same.
+func _spots(aim, i: int, away: int, listed: bool) -> PackedVector3Array:
+	var result := PackedVector3Array()
+	var step := 7 if data[i]==0 else 9
+	var z := float(away)
+	for corner in _count(i):
+		if listed and corner>0:
+			z = away+places.decode_s16(aim.at)
+			aim.at += 2
+		var wide := maxf(z,150.0)/300.0
+		result.append(Vector3((data.decode_s16(i+7+step*corner)-160)*wide,(data.decode_s16(i+9+step*corner)-120)*wide,z))
+	return result
+
+
+# A glow of several packets turns to the camera around one middle.
+func _hub(aim, away: float) -> Vector3:
+	aim.at += 4
+	return Vector3(places.decode_s16(aim.at-4),places.decode_s16(aim.at-2),away)
+
+
+# How far the opponent takes a packet along: what share of its way each
+# corner goes, in sixteenths, how much of that in height, in quarters, and
+# since how many steps it is on its own. A beam whose share is not known goes
+# along the more the closer it is.
+func _pulls(aim, spots: PackedVector3Array, kind: int) -> PackedVector3Array:
+	var result := PackedVector3Array()
+	for corner in (1 if kind==FACING else spots.size()):
+		var code := places[aim.at]
+		var way := Vector3.ZERO
+		if code:
+			way = aim.drift(places[aim.at+1])
+			if code==BY_PLACE:
+				way *= aim.nearness(spots[corner],_slot==1)
+			else:
+				way *= (code&31)/16.0
+				way.y *= (code>>5)/4.0
+		result.append(way)
+		aim.at += 2
+	return result
+
+
+func _open_wide(aim, tick: int) -> void:
+	aim.wide_at = 0
+	aim.wide_end = 0
+	if _wide:
+		var first := _wide+4*(ticks+1)
+		aim.wide_at = first+places.decode_u32(_wide+4*tick)
+		aim.wide_end = first+places.decode_u32(_wide+4*tick+4)
+
+
+# Where the packet with this number goes because the opponent is larger or
+# smaller than the recorded one.
+func _spread(aim, number: int, pull: PackedVector3Array, count: int) -> PackedVector3Array:
+	if places.decode_u16(aim.wide_at)!=number:
+		return pull
+	aim.wide_at += 2
+	var result := PackedVector3Array()
+	for corner in count:
+		var share := Vector3(places.decode_s8(aim.wide_at),places.decode_s8(aim.wide_at+1),places.decode_s8(aim.wide_at+2))/100
+		result.append(share*aim.room+(pull[corner] if pull else Vector3.ZERO))
+		aim.wide_at += 3
+	return result
+
+
+const BY_PLACE := 255
+const UNPULLED: PackedVector3Array = []
 
 
 func behind_shadows(i: int) -> bool:
@@ -121,7 +358,7 @@ func behind_shadows(i: int) -> bool:
 func _corners(i: int) -> PackedInt32Array:
 	var result := PackedInt32Array()
 	var step := 7 if data[i]==0 else 9
-	for corner in (2 if data[i]==0 else (3 if data[i]&128 else 4)):
+	for corner in _count(i):
 		result.append(data.decode_s16(i+7+step*corner))
 		result.append(data.decode_s16(i+9+step*corner))
 	return result
@@ -129,7 +366,7 @@ func _corners(i: int) -> PackedInt32Array:
 
 func paint(arena, i: int, moved := PackedInt32Array()) -> void:
 	var bank := data[i]&127
-	var triangle := bool(data[i]&128)
+	var triangle := _count(i)==3
 	if bank==0:
 		_line(arena,i+4,moved)
 		return

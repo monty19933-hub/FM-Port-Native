@@ -154,6 +154,10 @@ const Rules := preload("res://controls/aim_rules.gd")
 var rules := [Rules.ARENA,Rules.ARENA]
 var _off_defender := Vector3.ZERO
 var _off_attacker := Vector3.ZERO
+# The middles of both monsters after each step of the director.
+var _middles: Array[Vector3] = []
+# And how much room they take up, as the effects are told.
+var _rooms: Array[Vector3] = []
 # A tie: the defender goes after the attacker, by its own lights.
 var second: Flare
 
@@ -203,8 +207,9 @@ func sounds(rig: FMMonsterRig, slot: int, result: Array) -> void:
 
 
 # How the packets of this tick have to be moved, or null. They belong to
-# the attacker's recording, or to the defender's once it strikes back.
-func aim(tick: int, reply: bool, view: Transform3D) -> Aim:
+# the attacker's recording, or to the defender's once it strikes back. What
+# strikes a monster goes along with its middle, step by step.
+func aim(tick: int, reply: bool, view: Transform3D, shown := -1) -> Aim:
 	if not composed:
 		return null
 	var from := counter_view if reply else strike_view
@@ -217,21 +222,35 @@ func aim(tick: int, reply: bool, view: Transform3D) -> Aim:
 			there.basis[col][line] = from.keys.decode_s16(row+2*(3*line+col))/4096.0
 		there.origin[col] = from.keys.decode_s16(row+18+2*col)
 	var result := Aim.new()
+	var track := counter if reply else strike
+	var known: bool = track.placed(tick)
 	var near := _off_attacker if reply else Vector3.ZERO
 	var far := Vector3.ZERO if reply else _off_defender
 	var rule: int = rules[int(reply)]
 	result.facing = rule>=Rules.FACING
 	match rule:
-		Rules.SCREEN: return null
+		Rules.SCREEN:
+			if not known:
+				return null
+			near = Vector3.ZERO
+			far = near
 		Rules.ARENA,Rules.FACING:
 			near = Vector3.ZERO
 			far = near
 		Rules.WHOLE:
 			near += far
 			far = near
-	if result.prepare(there,view,near,far):
-		return result
-	return null
+	var moved := result.prepare(there,view,near,far)
+	if known:
+		var step := track.step_of(tick)
+		for ago in maxi(1,step):
+			var here := _middles[clampi(2*(passes[maxi(shown,0)]+1-ago),0,_middles.size()-2)+int(not reply)]
+			result.drifts.append(here-track.middle(step-1-ago))
+			moved = moved or result.drifts[-1]!=Vector3.ZERO
+		if track.box!=Vector3.ZERO:
+			result.room = _rooms[clampi(2*(passes[maxi(shown,0)]+1-step),0,_rooms.size()-2)+int(not reply)]-track.box
+			moved = moved or result.room!=Vector3.ZERO
+	return result if moved else null
 
 
 # Steps the shield has been up and has left, and where it stands.
@@ -268,12 +287,14 @@ func prepare_live(rigs: Array, winner: int, lead: Motion, ages: Vector2i, seed :
 		source = lookup(1000+b)
 	else:
 		strike.load_striker(a)
+		strike.load_places(a)
 	strike_view = Motion.new()
 	if not strike_view.decode(source[-1],source[COUNT]):
 		return false
 	var answer := winner in [1,2]
 	if answer:
 		counter.load_defender(b)
+		counter.load_places(b)
 		counter_view = Motion.new()
 		counter_from = right[RETURN]
 		if not counter_view.decode(right[-1],right[COUNT]):
@@ -286,6 +307,8 @@ func _direct(rigs: Array, winner: int, lead: Motion, ages: Vector2i, seed: int) 
 	director.prepare(rigs,winner,seed)
 	director.open(ages)
 	var views := []
+	_middles.clear()
+	_rooms.clear()
 	var poses_at := PackedInt32Array()
 	var wards := PackedInt32Array()
 	var falls := [Vector3i.ZERO,Vector3i.ZERO]
@@ -300,6 +323,8 @@ func _direct(rigs: Array, winner: int, lead: Motion, ages: Vector2i, seed: int) 
 			last = view
 		views.append(last)
 		for model in director.fighters:
+			_middles.append(Vector3(model.center))
+			_rooms.append(Vector3(model.size.max(model.fixed)))
 			poses_at.append_array([model.clip-1,model.time,model.entry_clip-1,model.entry_time])
 		if winner==GUARDED:
 			var middle := director.fighters[1].center

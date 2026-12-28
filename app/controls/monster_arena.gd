@@ -1100,7 +1100,7 @@ func resolution(t: int) -> Image:
 	torch = 0
 	var measured := projected.ticks>0
 	_projected_shell = false
-	var layered: bool = measured and projected.enqueue(self,effect_tick,finale.aim(effect_tick,replying,camera_space))
+	var layered: bool = measured and projected.enqueue(self,effect_tick,finale.aim(effect_tick,replying,camera_space,t))
 	if layered:
 		# A spell's own backdrop fills the last bucket of the ordering
 		# table: over the arena, but under both shadows.

@@ -9,6 +9,12 @@ const LENS := 300.0
 const NEAR := 151.0
 const ATTACKER_Z := 505.0
 const REACH := 1011.0
+## Closer than half its lens the original enlarges nothing any further, and
+## draws up to the very glass. A polygon wider or higher than this is lost.
+const LARGEST := 2.0
+const CLOSE := 8.0
+const BEHIND := 4000
+const WIDEST := Vector2i(1023,511)
 ## Whether the pieces always turn to the camera, as smoke and light do.
 var facing := false
 var _back: Transform3D
@@ -20,12 +26,10 @@ var _moved: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
 # the attacker and of the defender is from where it was in the recording.
 # False if nothing has to move.
 func prepare(from: Transform3D, to: Transform3D, attacker: Vector3, defender: Vector3) -> bool:
-	if from.is_equal_approx(to) and attacker==Vector3.ZERO and defender==Vector3.ZERO:
-		return false
 	_back = from.affine_inverse()
 	_view = to
 	_moved = [attacker,defender]
-	return true
+	return attacker!=Vector3.ZERO or defender!=Vector3.ZERO or not from.is_equal_approx(to)
 
 
 func _seen(x: float, y: float, depth: int) -> Vector3:
@@ -66,3 +70,69 @@ func corners(points: PackedInt32Array, depth: int, facing := false) -> PackedInt
 		result.append(clampi(roundi(120+p.y*LENS/p.z),-1024,1023))
 	result.append(int(far/(2*points.size())))
 	return result
+
+
+# The same for a packet whose corners are known in the space before the
+# recorded camera. `pull` moves it, or each corner, in the arena. `hub` is
+# what it turns around if that is not its own middle.
+func place(spots: PackedVector3Array, depth: int, facing := false, pull := PackedVector3Array(), hub := Vector3.INF) -> PackedInt32Array:
+	var before := 0.0
+	var after := 0.0
+	var seen := PackedVector3Array()
+	if facing:
+		var middle := hub
+		if hub==Vector3.INF:
+			middle = Vector3.ZERO
+			for spot in spots:
+				middle += spot/spots.size()
+		var there := _view*(_back*middle+(pull[0] if pull else Vector3.ZERO))
+		for spot in spots:
+			seen.append(Vector3(there.x+spot.x-middle.x,there.y+spot.y-middle.y,there.z))
+		before = middle.z
+		after = there.z
+	else:
+		for i in spots.size():
+			var there := _view*(_back*spots[i]+(pull[i] if pull else Vector3.ZERO))
+			seen.append(there)
+			before += spots[i].z/spots.size()
+			after += there.z/spots.size()
+	var result := PackedInt32Array()
+	if after<CLOSE:
+		return result
+	var low := Vector2i(1024,1024)
+	var high := Vector2i(-1024,-1024)
+	for p in seen:
+		var large := minf(LARGEST,LENS/maxf(p.z,1))
+		var x := clampi(roundi(160+p.x*large),-1024,1023)
+		var y := clampi(roundi(120+p.y*large),-1024,1023)
+		low = Vector2i(mini(low.x,x),mini(low.y,y))
+		high = Vector2i(maxi(high.x,x),maxi(high.y,y))
+		result.append(x)
+		result.append(y)
+	if high.x-low.x>WIDEST.x or high.y-low.y>WIDEST.y:
+		return PackedInt32Array()
+	# What is behind all else stays there.
+	result.append(depth if depth>=BEHIND else maxi(1,depth+int((after-before)/4)))
+	return result
+
+
+## How much further the middle of the opponent was here than in the recording,
+## some steps ago.
+var drifts := PackedVector3Array()
+## How much wider, higher and deeper it is.
+var room := Vector3.ZERO
+## Where the reader of the places is. Several lanes draw a battle at once and
+## share those, so each keeps its position here.
+var at := 0
+var wide_at := 0
+var wide_end := 0
+
+
+func drift(ago: int) -> Vector3:
+	return drifts[mini(ago,drifts.size()-1)] if drifts else Vector3.ZERO
+
+
+# How near a spot is to the opponent, from 0 at the other monster to 1.
+func nearness(spot: Vector3, reply: bool) -> float:
+	var there := clampf((ATTACKER_Z-(_back*spot).z)/REACH,0,1)
+	return 1-there if reply else there

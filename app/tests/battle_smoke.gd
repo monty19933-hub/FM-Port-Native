@@ -6,7 +6,38 @@ extends SceneTree
 const Finish := FMMonsterArena.Finish
 const Motion := FMMonsterArena.Motion
 const Aim := preload("res://controls/effect_aim.gd")
+const Events := preload("res://controls/battle_events.gd")
 const Lags := preload("res://controls/battle_lags.gd")
+# Attacks and counterattacks with places, and percent of their lights.
+const PLACED := [600,600,95]
+# Not the opponent of the recordings.
+const OTHER := 620
+# Lights of the original's own battles: tick, bank, corners on the screen. The
+# cards were chosen because the port comes close on them and the old way did
+# not; of those, any lights. This guards against mistakes and measures nothing.
+const STRIKE_LIGHTS := {
+	103: [[58,101,234,66,130,66,234,170,130,170],[232,101,33,24,125,24,33,115,125,115],[238,101,118,110,193,110,118,185,193,185],[58,101,225,43,70,43,225,198,70,198],[166,101,81,79,163,79,81,162,163,162],[250,101,230,70,144,70,230,156,144,156],[190,101,243,86,169,86,243,159,169,159],[154,101,76,78,168,78,76,170,168,170]],
+	119: [[124,4,16,130,4,103,68,123,55,97],[84,4,219,65,239,89,215,62,234,85],[47,4,63,73,75,53,39,72,53,53],[65,4,137,90,154,68,112,86,128,64],[53,4,161,79,173,59,123,78,136,57],[90,5,181,82,228,53,220,58],[187,4,47,127,49,104,89,127,90,103],[115,5,222,82,168,76,148,59]],
+	153: [[251,35,179,31,225,31,179,77,225,77],[71,116,254,43,286,43,254,107,286,107],[167,116,303,83,307,83,303,93,307,93],[179,35,180,94,236,94,180,150,236,150],[197,35,149,43,201,43,149,95,201,95],[245,35,147,78,195,78,147,126,195,126],[233,35,167,72,207,72,167,112,207,112],[197,35,130,98,178,98,130,145,178,145]],
+	157: [[47,97,206,135,212,134,194,121],[35,97,78,120,100,120,90,109],[41,97,183,107,183,114,173,113],[47,97,191,119,198,118,181,107],[35,97,193,62,193,82,168,94],[35,97,83,131,83,111,116,116],[47,97,203,139,202,132,173,127],[47,97,218,115,217,121,195,111]],
+	184: [[88,3,184,88,239,137,183,89,257,156],[46,3,292,83,260,44,216,83,196,43],[70,3,154,187,179,70,125,163,143,78],[88,3,105,144,149,59,65,174,130,47],[82,3,198,93,250,164,184,92,224,146],[64,3,80,130,104,74,103,137,131,69],[46,3,291,126,293,47,217,129,216,46],[70,3,162,110,173,163,176,111,188,170]],
+	293: [[46,4,210,118,251,173,191,103,232,161],[46,4,205,123,174,79,225,137,192,93],[46,4,195,134,259,75,198,128,256,75],[46,3,169,81,247,82,169,159,247,159],[46,4,209,118,161,167,226,104,175,157],[46,98,166,135,177,134,156,138,158,137],[46,4,197,103,196,177,221,106,218,187],[46,4,225,122,188,63,207,143,175,85]],
+	467: [[202,3,91,166,123,161,90,132,123,129],[34,3,209,79,214,79,209,86,214,87],[178,3,116,88,87,91,117,129,89,137],[40,3,205,116,220,122,206,89,221,93],[112,3,134,121,86,117,135,179,88,171],[40,3,217,159,194,145,219,108,195,101],[88,3,227,88,166,88,226,150,166,151],[28,3,175,79,186,79,175,93,186,94]],
+	515: [[190,3,50,188,68,175,48,152,66,143],[202,3,155,138,133,148,155,98,132,102],[196,3,253,141,252,157,257,86,256,90],[76,4,315,146,272,108,261,140],[118,3,238,183,185,184,238,131,186,131],[166,3,32,230,31,211,29,190,28,176],[64,4,229,139,211,163,206,160],[154,3,79,202,100,217,78,163,99,173]],
+	644: [[140,5,112,119,106,118,107,77,123,77],[104,5,46,199,27,201,27,184,31,187],[128,5,99,40,98,40,102,10,102,10],[116,5,121,123,136,123,135,100,124,100],[91,4,164,123,202,152,211,135],[46,4,132,136,272,134,262,79],[157,5,185,199,218,189,195,232,228,222],[157,3,190,45,219,69,166,73,195,98]],
+}
+const REPLY_LIGHTS := {
+	22: [[536,43,79,156,90,142,82,158,93,144],[536,1,220,101,220,111,211,101,211,111],[433,1,164,173,107,173,164,115,107,115],[536,43,135,74,142,70,138,76,142,68],[505,43,191,122,203,117,193,125,203,120]],
+	124: [[298,97,218,112,125,150,134,168],[289,4,105,103,88,104,147,97,131,98],[277,4,145,124,128,116,137,124,117,116],[289,4,142,101,126,98,176,99,158,97],[265,4,144,95,134,93,118,91,107,89]],
+	132: [[406,98,189,141,192,147,102,45,102,46],[478,98,124,153,125,154,143,142,144,143],[484,97,190,130,210,80,167,79],[448,98,146,135,147,134,142,142,143,141],[436,98,122,156,122,155,141,142,141,141]],
+	162: [[287,98,167,76,261,54,175,57,243,41],[293,98,168,78,258,58,164,66,244,42],[293,98,192,88,251,78,188,79,238,69],[293,98,165,112,301,123,170,107,295,112],[293,98,225,59,263,50,211,49,243,40]],
+	434: [[261,4,169,99,161,116,160,97,160,116],[261,4,170,164,179,172,165,168,171,178],[261,3,150,141,140,135,99,223],[254,4,153,103,159,117,147,107,158,118],[261,4,158,158,165,168,154,160,158,171]],
+	474: [[279,1,110,132,145,132,110,167,145,167],[279,98,96,156,60,151,98,154,69,149],[273,1,189,95,155,95,189,130,155,130],[267,98,140,120,111,114,145,117,122,111],[273,116,142,121,161,121,142,140,161,140]],
+	535: [[326,4,134,143,122,182,123,124,108,165],[326,4,139,145,155,135,106,142,126,133],[326,4,116,158,150,140,124,133,156,115],[326,4,140,138,158,148,106,141,121,153],[326,4,117,132,104,124,141,155,127,144]],
+	567: [[324,3,256,63,174,63,256,145,173,145],[330,3,207,75,99,75,206,183,98,183],[336,3,220,109,141,109,220,189,140,188],[330,3,236,19,126,19,236,129,126,129],[324,3,230,71,151,70,230,149,151,148]],
+	637: [[354,105,108,44,196,44,108,132,196,132],[366,105,79,26,206,26,79,153,206,153],[516,105,93,83,167,83,93,158,167,158],[558,105,96,80,163,80,96,148,163,148],[552,105,123,94,186,94,123,157,186,157]],
+	703: [[315,4,175,118,121,94,175,164,121,113],[303,4,225,142,186,36,193,138,144,38],[303,4,199,154,257,54,191,126,240,20],[303,3,248,79,157,79,248,171,156,170],[303,4,215,111,170,97,213,149,170,123]],
+}
 var failed := false
 
 
@@ -29,6 +60,9 @@ func _init() -> void:
 		_check_dark(cache)
 		_check_routes(cache)
 		_check_glass(cache)
+		_check_places()
+		_check_lights(cache)
+		_check_lanes(cache)
 	print("FM_BATTLE_",("FAILED" if failed else "OK"))
 	quit(int(failed))
 
@@ -274,3 +308,196 @@ func _check_glass(cache: String) -> void:
 				moved += 1
 	check(still>10 and moved>500,"Too few pieces %d %d"%[still,moved])
 	print("FM_GLASS_OK · ",still," pieces stay, ",moved," move")
+
+
+# What stands in the arena keeps its corners under the recorded camera, turns
+# with another one, and what faces the camera keeps its shape. A quarter of
+# a glow turns around the middle of the whole.
+func _check_placing() -> void:
+	var from := Transform3D(Basis(Vector3.UP,0.3)*Basis(Vector3.RIGHT,0.1),Vector3(40,60,1500))
+	var to := Transform3D(Basis(Vector3.UP,-0.6)*Basis(Vector3.RIGHT,0.2),Vector3(-30,90,1300))
+	var aim := Aim.new()
+	aim.prepare(from,from,Vector3.ZERO,Vector3.ZERO)
+	var quad := PackedVector3Array([Vector3(-100,-80,900),Vector3(100,-80,980),Vector3(-100,80,900),Vector3(100,80,980)])
+	var same: PackedInt32Array = aim.place(quad,235)
+	check(same==PackedInt32Array([127,93,191,96,127,147,191,144,235]),"Another place under the same camera "+str(same))
+	aim.prepare(from,to,Vector3.ZERO,Vector3.ZERO)
+	var worst := 0.0
+	var other: PackedInt32Array = aim.place(quad,235)
+	for i in 4:
+		var there := to*(from.affine_inverse()*quad[i])
+		worst = maxf(worst,Vector2(other[2*i],other[2*i+1]).distance_to(Vector2(160+300*there.x/there.z,120+300*there.y/there.z)))
+	check(worst<1,"A corner %.1f pixels off"%worst)
+	var flat := PackedVector3Array([Vector3(-100,-80,900),Vector3(100,-80,900),Vector3(-100,80,900),Vector3(100,80,900)])
+	var facing: PackedInt32Array = aim.place(flat,225,true)
+	check(facing[1]==facing[3] and facing[0]==facing[4] and absi((facing[2]-facing[0])*4-(facing[5]-facing[1])*5)<=5,"A glow lost its shape")
+	# Four quarters around one middle must still meet there.
+	var hub := Vector3(20,-30,900)
+	var meet := {}
+	for sign in [Vector3(-1,-1,0),Vector3(1,-1,0),Vector3(-1,1,0),Vector3(1,1,0)]:
+		var part: PackedInt32Array = aim.place(PackedVector3Array([hub,hub+Vector3(sign.x*150,0,0),hub+Vector3(0,sign.y*150,0),hub+sign*150]),225,true,PackedVector3Array(),hub)
+		meet[Vector2i(part[0],part[1])] = true
+	check(meet.size()==1,"A glow fell apart")
+	# Up to the glass, no larger than the original can.
+	aim.prepare(from,from,Vector3.ZERO,Vector3.ZERO)
+	check(aim.place(PackedVector3Array([Vector3(-10,-10,60),Vector3(10,-10,60),Vector3(-10,10,60),Vector3(10,10,60)]),15)==PackedInt32Array([140,100,180,100,140,140,180,140,15]),"Enlarged more than twice")
+	check(aim.place(PackedVector3Array([Vector3(0,0,2),Vector3(4,0,2),Vector3(0,4,2),Vector3(4,4,2)]),1).is_empty() and aim.place(PackedVector3Array([Vector3(-300,0,140),Vector3(300,0,140),Vector3(-300,9,140),Vector3(300,9,140)]),35).is_empty(),"Drew what the original leaves out")
+	aim.drifts = PackedVector3Array([Vector3(0,-90,0),Vector3(30,0,0)])
+	check(aim.drift(0)==Vector3(0,-90,0) and aim.drift(9)==Vector3(30,0,0),"Another way of the opponent")
+
+
+# Every list of places fits its recording to the last byte.
+func _check_places() -> void:
+	_check_placing()
+	var fx: GDScript = load("res://controls/counter_fx.gd")
+	var counts := []
+	for reply in 2:
+		var cards := 0
+		var known := 0
+		var all := 0
+		for id in FMMonsterRig._indices:
+			var track: Object = fx.new()
+			if not (track.load_defender(id) if reply else track.load_striker(id)) or not track.load_places(id):
+				continue
+			cards += 1
+			var places: PackedByteArray = track.places
+			var row: int = 8+4*(track.ticks+1)
+			for tick in range(cards%11,track.ticks,11):
+				var i: int = 4*(track.ticks+1)+track.data.decode_u32(4*tick)
+				var end: int = 4*(track.ticks+1)+track.data.decode_u32(4*tick+4)
+				var at := places.decode_u32(8+4*tick)
+				var stop := places.decode_u32(12+4*tick)
+				if stop>at:
+					while i<end:
+						var code := places.decode_s16(at)
+						var corners: int = track._count(i)
+						at += 2
+						if code!=fx.REPLACED:
+							at += (4 if code&8 else 0)+(2*(corners-1) if code&3==fx.STANDING else 0)+(2*(corners if code&3==fx.STANDING else 1) if code&4 else 0)
+						# Lights of the monsters and backdrops stay as they are.
+						if not int(track.data[i])&127 in [95,96,100,117]:
+							all += 1
+							known += int(code!=fx.UNKNOWN)
+						i += 18 if track.data[i]==0 else 40
+				check(at==stop,"Places of %d end elsewhere at %d"%[id,tick])
+				i = track._beside+places.decode_u32(row+4*tick)
+				end = track._beside+places.decode_u32(row+4*tick+4)
+				at = places.decode_u32(row+4*(track.ticks+1)+4*tick)
+				stop = places.decode_u32(row+4*(track.ticks+1)+4*tick+4)
+				while i<end:
+					var code := places.decode_s16(at)
+					var corners: int = track._count(i)
+					at += 2+6*corners+(4 if code&8 else 0)+(2*(corners if code&3==fx.STANDING else 1) if code&4 else 0)
+					i += 18 if track.data[i]==0 else 40
+				check(at==stop and i==end,"Lights beside the picture of %d end elsewhere at %d"%[id,tick])
+				check(track.step_of(tick)>=0 and track.step_of(tick)<int(places.decode_u32(0)),"A step of %d outside its recording"%id)
+		counts.append_array([cards,100*known/maxi(1,all)])
+	check(counts[0]>=PLACED[0] and counts[2]>=PLACED[1] and counts[1]>=PLACED[2] and counts[3]>=PLACED[2],"Fewer places: "+str(counts))
+	print("FM_PLACES_OK · ",counts[0]," attacks with ",counts[1]," percent of their lights placed, ",counts[2]," replies with ",counts[3])
+
+
+# Random numbers with which an effect takes the way of its recording.
+func _route_seed(id: int) -> int:
+	if not Events.ROUTES.has(id):
+		return 0
+	var ways: Array = Events.ROUTES[id]
+	var seed := 1
+	while ways[((((seed*0x41c64e6d+12345)&0xffffffff)>>16&0x7fff)>>8)%ways.size()]!=Events.STRIKES[id][1]:
+		seed += 1
+	return seed
+
+
+# Lights of the original's own battles against another opponent than the
+# recorded one: where its corners were on the screen, and where ours are.
+func _check_lights(cache: String) -> void:
+	var arena := FMMonsterArena.new()
+	var off: Array[float] = []
+	var before: Array[float] = []
+	var boxes := 0
+	for reply in 2:
+		var table: Dictionary = REPLY_LIGHTS if reply else STRIKE_LIGHTS
+		for id in table:
+			var seed := _route_seed(id) if not reply else 0
+			if not arena.prepare(cache,[OTHER,id] if reply else [id,OTHER]) or not arena.prepare_live(reply,seed):
+				check(false,"No battle of %d"%id)
+				continue
+			var finale: Object = arena.finale
+			var track: Object = finale.counter if reply else finale.strike
+			var places: PackedByteArray = track.places
+			if track.box!=Vector3.ZERO:
+				# It spreads over the opponent, who has another size here.
+				var middle: int = table[id][0][0]
+				arena._camera(finale.camera.keys,clampi(middle,0,finale.camera.frames-1)*32)
+				boxes += int(finale.aim(finale.shown(middle).y,bool(reply),arena.camera_space,middle).room!=Vector3.ZERO)
+			for row in table[id]:
+				var t: int = row[0]
+				var shown: Vector3i = finale.shown(t)
+				arena._camera(finale.camera.keys,clampi(t,0,finale.camera.frames-1)*32)
+				for placed in 2:
+					track.places = places if placed else PackedByteArray()
+					arena._ordered.clear()
+					track.enqueue(arena,shown.y,finale.aim(shown.y,bool(reply),arena.camera_space,t))
+					var near := 99.0
+					for item in arena._ordered:
+						if int(track.data[item[2]])&127!=row[1]:
+							continue
+						var at: PackedInt32Array = item[3] if item.size()>3 else track._corners(item[2])
+						if at.size()/2!=(row.size()-2)/2:
+							continue
+						var far := 0.0
+						for i in at.size()/2:
+							far = maxf(far,Vector2(at[2*i]-row[2+2*i],at[2*i+1]-row[3+2*i]).length())
+						near = minf(near,far)
+					(off if placed else before).append(near)
+				track.places = places
+			arena._ordered.clear()
+	off.sort()
+	before.sort()
+	check(off.size()>=120 and off[off.size()/2]<2.5 and off[off.size()*9/10]<13,"Lights off by %.1f, a tenth by %.1f"%[off[off.size()/2],off[off.size()*9/10]])
+	check(before[before.size()/2]>3*off[off.size()/2],"As good without places: %.1f"%before[before.size()/2])
+	check(boxes>=2,"No lights spread over the opponent")
+	print("FM_LIGHTS_OK · ",off.size()," lights of the original, half within %.1f pixels, nine tenths within %.1f; without places %.1f"%[off[off.size()/2],off[off.size()*9/10],before[before.size()/2]])
+
+
+# The game draws a battle in several lanes at once that share its lights.
+# Each lane has to get what one alone gets.
+func _check_lanes(cache: String) -> void:
+	var pictures := 0
+	for job in [[[153,OTHER],0],[[OTHER,720],1]]:
+		var arena := FMMonsterArena.new()
+		if not arena.prepare(cache,job[0]) or not arena.prepare_live(job[1]):
+			check(false,"No battle "+str(job[0]))
+			continue
+		var reply := bool(job[1])
+		var from: int = arena.finale.meta[Finish.RETURN] if reply else 0
+		var ticks := range(from,mini(from+320,arena.finale.length()))
+		var alone := _lane(arena,ticks,reply)
+		pictures += ticks.size()
+		var lanes: Array[Thread] = []
+		for lane in 8:
+			var worker := FMMonsterArena.new()
+			worker.prepare(cache,job[0])
+			worker.finale = arena.finale
+			var thread := Thread.new()
+			thread.start(_lane.bind(worker,ticks,reply))
+			lanes.append(thread)
+		var wrong := 0
+		for thread in lanes:
+			var other: PackedInt64Array = thread.wait_to_finish()
+			for i in alone.size():
+				wrong += int(other[i]!=alone[i])
+		check(wrong==0,"%d pictures of %s differ between lanes"%[wrong,job[0]])
+	check(pictures>=500,"Only %d pictures for the lanes"%pictures)
+	print("FM_BATTLE_LANES_OK · ",pictures," pictures in 8 lanes at once")
+
+
+func _lane(arena: FMMonsterArena, ticks: Array, reply: bool) -> PackedInt64Array:
+	var result := PackedInt64Array()
+	var finale: Finish = arena.finale
+	for t in ticks:
+		var shown: Vector3i = finale.shown(t)
+		arena._camera(finale.camera.keys,clampi(t,0,finale.camera.frames-1)*32)
+		arena._ordered.clear()
+		(finale.counter if reply else finale.strike).enqueue(arena,shown.y,finale.aim(shown.y,reply,arena.camera_space,t))
+		result.append(hash(arena._ordered))
+	return result

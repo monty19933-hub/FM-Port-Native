@@ -33,12 +33,12 @@ not included and cannot be downloaded here.
 The Windows version is built on a Mac and has been checked file by file, but
 nobody has played it on Windows yet. Reports are welcome.
 
-## Current milestone: 0.12.63 — Battles as they really end
+## Current milestone: 0.12.64 — Lights where they belong
 
-Every 3D battle is now worked out from both cards by the original's own rules:
-where the camera looks, when a monster is struck and how it leaves. A held
-defense has its shield, in a tie one falls after the other, and the arena
-darkens only at the end. [What changed](docs/VERIFY_V01263.md).
+In 3D battles the lights of an attack now fly much closer to where the original
+sends them, whoever the opponent is and wherever the camera stands. For that
+the place of nearly every light of every attack was measured in the original.
+[What changed](docs/VERIFY_V01264.md).
 See [new controls, branches and remaining gaps](docs/NATIVE_V012.md).
 The whole game can be played with a [controller](docs/CONTROLLER.md).
 F2 opens Studio once the campaign has been beaten. F4 switches between the
@@ -50,7 +50,8 @@ at a story checkpoint. F6 opens the regular profile menu from the story;
 choose Campaign to resume. Studio campaigns use separate version-locked saves.
 
 See [3D controls and comparison evidence](docs/NATIVE_V011.md)
-and the comparison notes for [0.12.63](docs/VERIFY_V01263.md),
+and the comparison notes for [0.12.64](docs/VERIFY_V01264.md),
+[0.12.63](docs/VERIFY_V01263.md),
 [0.12.62](docs/VERIFY_V01262.md),
 [0.12.61](docs/VERIFY_V01261.md),
 [0.12.60](docs/VERIFY_V01260.md),

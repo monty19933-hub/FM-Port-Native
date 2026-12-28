@@ -1,11 +1,15 @@
-# FM Port Native + FM Card Studio 0.12.63 development build
+# FM Port Native + FM Card Studio 0.12.64 development build
 
-New in this build: every 3D battle is worked out from both cards by the
-original's own rules. The camera follows both monsters, a defender that holds
-has its shield, in a tie one falls after the other, and the arena darkens only
-at the end. `VERIFY_V01263.md` in support/docs lists everything.
+New in this build: the lights of the 3D attacks fly much closer to where the
+original sends them, whoever the opponent is. `VERIFY_V01264.md` in
+support/docs lists everything.
 
-Saves of 0.12.58 to 0.12.63 work in all six versions, with one exception: a
+Since 0.12.63 every 3D battle is worked out from both cards by the original's
+own rules. The camera follows both monsters, a defender that holds has its
+shield, in a tie one falls after the other, and the arena darkens only at the
+end.
+
+Saves of 0.12.58 to 0.12.64 work in all seven versions, with one exception: a
 duel that was begun in 0.12.62 or later and saved in the middle needs 0.12.62
 or later.
 

@@ -33,6 +33,13 @@ trace is interrupted. The helper intentionally has no default breakpoints: an
 unexplained wide RAM watch can make the interpreter unusably slow and produce
 misleading evidence.
 
+## Lights of the 3D battles
+
+`arena_places.py` packs where the lights of the attacks stand in the arena.
+It reads private measurements, whose layout it describes, and needs Python 3.14
+with NumPy. The measurements come from the private harness and stay under
+`user-data/`.
+
 ## Format status
 
 | Format/system | Status | Promotion gate |
