@@ -1,9 +1,12 @@
-# Native 0.12.64 • Lights where they belong
+# Native 1.0 test version 1 • Seven arenas
 
 This is a playable development milestone, not a retail parity certification.
 Keep the whole application folder together. The game and Studio run natively
 from the same verified private USA import. Neither requires an emulator.
 
+See [1.0 test version 1](VERIFY_V100_RC1.md) for the seven arenas, the pace of 3D
+battles, lightning and flashes, and the remastered music, and
+[what to try](TESTING_V1.md) before 1.0.
 See [0.12.64 checks](VERIFY_V01264.md) for the lights of the 3D attacks.
 See [0.12.63 checks](VERIFY_V01263.md) for the 3D battles.
 See [0.12.62 checks](VERIFY_V01262.md) for the paths of cards on the duel table
@@ -41,7 +44,7 @@ Start the unmodified-content journey through NEW GAME. LOAD asks first, as in
 the original, and always reads the ordinary campaign. If your Mac uses
 hardware function keys, hold Fn.
 
-- OPTION chooses the graphics; F4 switches during play. All three keep the
+- OPTION chooses the graphics and the music; F4 and F9 switch them during play. All three keep the
   320x240 game coordinates, the timing and the centered 4:3 picture.
   Original (default) shows the exact pixels. Smoothed reconstructs edges in
   that finished picture, without new detail; before 0.12.56 it was called

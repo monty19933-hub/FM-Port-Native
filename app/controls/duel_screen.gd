@@ -69,11 +69,11 @@ func _survey(sequence: Array[Dictionary]) -> void:
 	var lengths := arena.directions()
 	if lengths.x==0:
 		return
-	sequence[0].survey = 0
-	sequence[0].lead = FMMonsterArena.INTRO+arena.opening_shift
+	sequence[0].survey = -arena.lead()
+	sequence[0].lead = arena.lead()+FMMonsterArena.INTRO+arena.opening_shift
 	sequence[0].length = sequence[0].lead+lengths.x
 	sequence[1].lead = lengths.y
-	sequence[1].survey = sequence[0].length
+	sequence[1].survey = sequence[0].survey+sequence[0].length
 	sequence[1].length = lengths.y+lengths.z
 	sequence[2].survey = sequence[1].survey+sequence[1].length
 	sequence[0].cues = []
@@ -132,9 +132,9 @@ func _queued(index: int) -> Image:
 
 
 func _directed_image(index: int, contact := false) -> Image:
-	if index==0 and not entrance_queue:
+	if index in [0,-arena.lead()] and not entrance_queue:
 		entrance_queue = EntranceQueue.new()
-		entrance_queue.begin(arena,cache_dir,false,true)
+		entrance_queue.begin(arena,cache_dir,false,true,index)
 	if entrance_queue:
 		if tick>0 and index<entrance_queue.first_needed+8 and not entrance_queue.threads.is_empty():
 			return _queued(index)
@@ -373,7 +373,7 @@ func play_events(payload: Dictionary, input_id: String, done: Callable) -> void:
 					attack.star = e.star
 					attack.star_defends = e.star_defends
 				attack.defending = target>=0 and target<fields[other].size() and fields[other][target].get("defending",false)
-				if request_models and actor==0 and target>=0 and arena.prepare(cache_dir,[_number(cards[1]),_number(cards[0])]):
+				if request_models and actor==0 and target>=0 and arena.prepare(cache_dir,[_number(cards[1]),_number(cards[0])],_field()):
 					attack.models = true
 				clips.append(attack)
 			"life_points_changed":
@@ -425,14 +425,11 @@ func play_events(payload: Dictionary, input_id: String, done: Callable) -> void:
 		if battle.lost[0]!=battle.lost[1]:
 			var winner := 0 if battle.lost[0] else 1
 			sequence.append(_model_clip(winner,FMMonsterRig.VICTORY))
-			if arena.measured_pair and arena.dragon_pair==(winner==0):
-				_measured_times(sequence)
-		if not sequence[0].has("shot"):
-			var outcome := 2 if battle.lost[0] and battle.lost[1] else (0 if battle.lost[0] else 1)
-			if not (battle.lost[0] or battle.lost[1]):
-				outcome = Finish.GUARDED
-			if not _finish_sequence(sequence,outcome,int(battle.get("seed",0))):
-				_survey(sequence)
+		var outcome := 2 if battle.lost[0] and battle.lost[1] else (0 if battle.lost[0] else 1)
+		if not (battle.lost[0] or battle.lost[1]):
+			outcome = Finish.GUARDED
+		if not _finish_sequence(sequence,outcome,int(battle.get("seed",0))):
+			_survey(sequence)
 		# Square substitutes the arena for the card cut. Returning to
 		# the field must not repeat the attack, LP hit or sound.
 		clips.remove_at(i)
@@ -450,6 +447,16 @@ func play_events(payload: Dictionary, input_id: String, done: Callable) -> void:
 # For a table with a camera of its own.
 func _stage(_payload: Dictionary, _input_id: String) -> void:
 	pass
+
+
+# Whether the music of the table is on its way out before a battle in 3D.
+func hushed() -> bool:
+	return false
+
+
+# The terrain that a battle in 3D takes place on.
+func _field() -> int:
+	return clampi(int(state.get("terrain",0)),0,6)
 
 
 static func _number(card: Dictionary) -> int:
@@ -938,6 +945,7 @@ func _process(delta: float) -> void:
 	var model: bool = phase=="preview" or (phase=="animation" and clips[0].kind=="model")
 	elapsed += delta * FMRetailTitleScreen.PRESENTATION_FRAME_RATE * (0.5 if model else 1.0)
 	var old := tick
+	var quiet := hushed()
 	var requested := int(elapsed)
 	# At ~30 Hz a queued model can recover between display refreshes.
 	# Consume short backlogs in sequence, retaining fractional time.
@@ -951,6 +959,8 @@ func _process(delta: float) -> void:
 	elapsed = minf(elapsed,tick+4.0)
 	if tick == old:
 		return
+	if hushed()!=quiet:
+		score_changed.emit()
 	if phase=="ritual" or (phase=="animation" and clips[0].kind=="ritual"):
 		if tick>=RITUAL.MOTION.FRAMES:
 			if phase=="animation":

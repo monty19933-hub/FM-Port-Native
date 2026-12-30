@@ -103,6 +103,9 @@ func load_places(id: int) -> bool:
 		_wide = end+8
 		box = Vector3(read.decode_s16(end),read.decode_s16(end+2),read.decode_s16(end+4))
 		read.encode_u32(0,read.decode_u32(0)&~WIDENED)
+	_cuts.clear()
+	for at in range(8+12*(count+1)+2*count+6*read.decode_u32(0),read.decode_u32(8),2):
+		_cuts[read.decode_u16(at)] = true
 	places = read
 	_beside = data.size()
 	data.append_array(read.slice(beside,end))
@@ -110,6 +113,9 @@ func load_places(id: int) -> bool:
 
 
 var _beside := 0
+# Textures, kinds and a mark for what is not shaded, of lights that the
+# original draws only beyond half its lens.
+var _cuts := {}
 
 
 ## Whether anything is known of where the lights of a tick are.
@@ -172,6 +178,7 @@ func enqueue(arena, tick: int, aim = null) -> bool:
 	var queued := false
 	var known := false
 	var number := -1
+	var met := {}
 	if aim and placed(tick):
 		aim.at = places.decode_u32(8+4*tick)
 		known = true
@@ -182,6 +189,7 @@ func enqueue(arena, tick: int, aim = null) -> bool:
 		var spots := PackedVector3Array()
 		var pull := UNPULLED
 		var hub := Vector3.INF
+		var limit: float = 0
 		if known:
 			var code := places.decode_s16(aim.at)
 			kind = code&3
@@ -193,35 +201,56 @@ func enqueue(arena, tick: int, aim = null) -> bool:
 				spots = _spots(aim,i,_base(i)+2*(code>>4),kind==STANDING)
 				if code&8:
 					hub = _hub(aim,spots[0].z)
+				if _cuts:
+					limit = aim.HALF if _is_cut(i,kind) else 0.0
 				pull = _pulls(aim,spots,kind) if code&4 else UNPULLED
 				if aim.wide_at<aim.wide_end:
 					pull = _spread(aim,number,pull,1 if kind==FACING else spots.size())
-		# Ambient lights belong to the measured defender, not the spell.
-		if (data[i]==95 and arena.rigs[1].model_id!=9) or ((data[i]&127)==96 and arena.rigs[0].model_id!=72):
-			i += 40
-			continue
-		if (data[i]&127)==96:
-			# Mutable state belongs to this raster worker, not the shared track.
-			arena._projected_shell = true
 		var depth := _depth(i)
 		var item := [((depth+366)<<20)+0xfffff-(i-first),7,i]
 		var points := PackedInt32Array()
 		if not spots.is_empty():
-			points = aim.place(spots,depth,kind==FACING,pull,hub)
+			points = aim.place(spots,depth,kind==FACING,pull,hub,limit)
 			if points.is_empty():
 				i += 18 if data[i]==0 else 40
 				continue
 		# At a depth of 0 or 1 a piece lies on the glass, like a flash of light
 		# over the whole screen, and does not belong to the arena.
-		elif aim and kind==UNKNOWN and depth>1 and depth<BEHIND and data[i]&127!=100 and (data[i]&127<91 or data[i]&127>94):
+		elif aim and kind==UNKNOWN and depth>1 and depth<BEHIND and (data[i]&127<91 or data[i]&127>94):
 			points = aim.corners(_corners(i),depth,aim.facing)
 		if not points.is_empty():
+			if data[i]!=0 and data[i]!=100:
+				_join(met,i,points)
 			item[0] += (points[-1]-depth)<<20
 			item.append(points)
 		queued = true
 		arena._ordered.append(item)
 		i += 18 if data[i]==0 else 40
 	return (_enqueue_beside(arena,tick,aim,end-first,number+1) if known else false) or queued
+
+
+# Faces that met in the recording go on meeting. Each is placed on its own,
+# and a pixel more or less between them would show as a crack. Large faces may
+# lie further apart.
+func _join(met: Dictionary, i: int, points: PackedInt32Array) -> void:
+	var count := _count(i)
+	var room := Rect2i(data.decode_s16(i+7),data.decode_s16(i+9),0,0)
+	for corner in range(1,count):
+		room = room.expand(Vector2i(data.decode_s16(i+7+9*corner),data.decode_s16(i+9+9*corner)))
+	var near := clampi(maxi(room.size.x,room.size.y)>>2,2,8)
+	for corner in count:
+		var key := data.decode_u32(i+7+9*corner)
+		var here := Vector2i(points[2*corner],points[2*corner+1])
+		var there: Vector2i = met.get_or_add(key,here)
+		if there!=here and absi(there.x-here.x)<=near and absi(there.y-here.y)<=near:
+			points[2*corner] = there.x
+			points[2*corner+1] = there.y
+
+
+# Whether the original leaves such a light out as soon as it is too close.
+func _is_cut(i: int, kind: int) -> bool:
+	var key := int(data[i])&127|kind<<8
+	return _cuts.has(key|1024 if data.decode_u32(i+4)&0xffffff==0x808080 else key)
 
 
 # What the recorded camera did not show and this one may.
@@ -241,6 +270,7 @@ func _enqueue_beside(arena, tick: int, aim, before: int, number: int) -> bool:
 			spots.append(Vector3(places.decode_s16(aim.at),places.decode_s16(aim.at+2),places.decode_s16(aim.at+4)))
 			aim.at += 6
 		var hub := _hub(aim,spots[0].z) if code&8 else Vector3.INF
+		var limit: float = aim.HALF if _cuts and _is_cut(i,kind) else 0.0
 		var pull := _pulls(aim,spots,kind) if code&4 else UNPULLED
 		if aim.wide_at<aim.wide_end:
 			pull = _spread(aim,number,pull,1 if kind==FACING else spots.size())
@@ -253,7 +283,7 @@ func _enqueue_beside(arena, tick: int, aim, before: int, number: int) -> bool:
 				points.append(int(spot.y))
 			points.append(depth)
 		else:
-			points = aim.place(spots,depth,kind==FACING,pull,hub)
+			points = aim.place(spots,depth,kind==FACING,pull,hub,limit)
 		if not points.is_empty():
 			arena._ordered.append([((points[-1]+366)<<20)+0xfffff-(i-first),7,i,points])
 			queued = true
@@ -261,9 +291,12 @@ func _enqueue_beside(arena, tick: int, aim, before: int, number: int) -> bool:
 	return queued
 
 
-# A line has two corners. Shaded triangles have a kind of their own.
+# A line has two corners and a dot one. Shaded triangles have a kind of their
+# own.
 func _count(i: int) -> int:
-	return 2 if data[i]==0 else (3 if data[i]&128 or data[i]==97 else 4)
+	if data[i]==0 or data[i]==100:
+		return 2 if data[i]==0 else 1
+	return 3 if data[i]&128 or data[i]==97 else 4
 
 
 func _depth(i: int) -> int:
@@ -373,16 +406,19 @@ func paint(arena, i: int, moved := PackedInt32Array()) -> void:
 	var mode := data[i+1]&3
 	if bank==100:
 		var level := (data[i+4]>>3)|((data[i+5]>>3)<<5)|((data[i+6]>>3)<<10)
-		var x := data.decode_s16(i+7)
-		var y := data.decode_s16(i+9)
+		var x := data.decode_s16(i+7) if moved.is_empty() else moved[0]
+		var y := data.decode_s16(i+9) if moved.is_empty() else moved[1]
+		var solid: bool = data[i+1]&4
 		if arena.hd:
-			arena.hd.fill(Rect2(x,y,data.decode_u16(i+11),data.decode_u16(i+13)),FMDuelRaster.rgb(level),
+			arena.hd.fill(Rect2(x,y,data.decode_u16(i+11),data.decode_u16(i+13)),FMDuelRaster.rgb(level),FMHdList.Blend.OPAQUE if solid else
 				[FMHdList.Blend.AVERAGE,FMHdList.Blend.ADD,FMHdList.Blend.SUBTRACT,FMHdList.Blend.QUARTER][mode])
 		for row in range(maxi(y,0),mini(240,y+data.decode_u16(i+13))):
 			for col in range(maxi(x,0),mini(320,x+data.decode_u16(i+11))):
 				var at: int = row*320+col
 				var dst: int = arena.pixels[at]
-				if mode==0:
+				if solid:
+					arena.pixels[at] = level
+				elif mode==0:
 					arena.pixels[at] = ((dst&0x7bde)>>1)+((level&0x7bde)>>1)+(dst&level&1057)
 				elif mode==2:
 					arena.pixels[at] = arena._subtract(dst,level)
@@ -399,7 +435,7 @@ func paint(arena, i: int, moved := PackedInt32Array()) -> void:
 	arena.colored = true
 	var palette := 0
 	var lens := bank>=91 and bank<=94
-	arena.surface = arena.su if bank<3 else arena.rigs[1 if bank==95 else _slot].data
+	arena.surface = arena.su if bank<3 else arena.rigs[_slot].data
 	if bank<3:
 		arena.surface_base = 0x6e000 if bank==1 else 0x76000
 		arena.surface_8bit = bank==1
@@ -414,15 +450,6 @@ func paint(arena, i: int, moved := PackedInt32Array()) -> void:
 		arena.surface_base = 0x49800
 		arena.surface_8bit = bank>=35 and bank<67
 		palette = 0x49000+32*((bank-3)%32) if bank<67 else 0x49800+32*((bank-101)*64+(data[i+1]>>2))
-	elif bank==96:
-		arena.surface = arena.rigs[0].data
-		arena.surface_base = 0x40000
-		arena.surface_8bit = true
-		palette = 0x48000
-	elif bank==95:
-		arena.surface_base = 0x49800
-		arena.surface_8bit = false
-		palette = 0x49040
 	elif lens:
 		arena.lens_x = 0 if bank>=93 else 320
 		arena.lens_palettes.assign([arena.rigs[0].data,arena.rigs[1].data])
@@ -438,7 +465,9 @@ func paint(arena, i: int, moved := PackedInt32Array()) -> void:
 		var y := data.decode_s16(p+5) if moved.is_empty() else moved[2*corner+1]
 		t.append_array([x,y,data[p+7],data[p+8],data.decode_u32(p)&0xffffff])
 	if bank in [97,98,99]:
-		var plane := -6 if bank==99 else -5
+		# One color for all of it is not dithered.
+		var plain := bank==99 or data[i+1]&8
+		var plane := (-9 if plain else -8) if mode<0 else (-6 if plain else -5)
 		arena._triangle(t,1,6,11,-1,128,-1,plane)
 		if bank!=97:
 			arena._triangle(t,6,11,16,-1,128,-1,plane)

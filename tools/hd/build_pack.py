@@ -31,6 +31,10 @@ NAME_CLUT = 0xB841C0
 ART = 0x169000
 ART_STEP = 0x3800
 MODEL_STRIDE = 0x8A000
+# Where the places of the battles in 3D begin, and their length. They are the
+# sources 1000 and up; the first is a part of source 1.
+ARENAS = [0x7E000, 0x1A0000, 0xF2000, 0x166000, 0x44000, 0x12C000, 0xB8000]
+ARENA_SIZE = 0x29200
 PAD = 12
 # Portraits: 8-bit pages with loose eyes and mouths.
 FACES = 0x1D80000
@@ -74,6 +78,9 @@ class Sources:
             return self.wa
         if number == 1:
             return self.su
+        if number >= 1000:
+            at = ARENAS[number - 1000]
+            return self.su[at:at + ARENA_SIZE]
         if number >= 10:
             at = self.order[number - 10] * MODEL_STRIDE
             return np.asarray(self.models[at:at + MODEL_STRIDE])
@@ -265,6 +272,8 @@ class Builder:
                     self.textures[key] = info
                     continue
                 have["blend"] |= info["blend"]
+                if info.get("around"):
+                    have["around"] = info["around"]
                 if info["mesh"]:
                     m, n = have["mesh"] or [256, 256, 0, 0], info["mesh"]
                     have["mesh"] = [min(m[0], n[0]), min(m[1], n[1]), max(m[2], n[2]), max(m[3], n[3])]
@@ -611,12 +620,32 @@ class Builder:
         out, glass = self.enlarge(rgb, mask, flag, scale, blend, split, self.is_light(key), "wrap")
         return (0, 0, width, height), out, glass, marked
 
+    def panorama(self, key, info):
+        """A picture around an arena, of which the right end meets the left.
+        Walls can share its page: they are enlarged on their own."""
+        x0, y0, x1, y1 = (int(n) for n in info["around"])
+        rgb, mask, flag, _ = self.pixels(key, (x0, y0, x1, y1))
+        scale, blend = self.style(key, info)
+        turn = lambda a: np.concatenate([a[:, -PAD:], a, a[:, :PAD]], 1)
+        out = self.enlarge(turn(rgb), turn(mask), turn(flag), scale, blend, False)[0][:, PAD * scale:-PAD * scale]
+        marked = int((mask & flag).any())
+        if not info["mesh"]:
+            return (x0, y0, x1, y1), out, None, marked
+        m = info["mesh"]
+        box = (min(x0, int(m[0])), min(y0, int(m[1])), max(x1, int(m[2])), max(y1, int(m[3])))
+        rgb, mask, flag, _ = self.pixels(key, box)
+        page = self.enlarge(rgb, mask, flag, scale, blend, False)[0]
+        page[(y0 - box[1]) * scale:(y1 - box[1]) * scale, (x0 - box[0]) * scale:(x1 - box[0]) * scale] = out
+        return box, page, None, max(marked, int((mask & flag).any()))
+
     def build(self, key, info):
         number, eight, base, clut, stride, window = parse(key)
         if self.sources.get(number) is None:
             return None
         if window:
             return self.tile(key, info)
+        if info.get("around"):
+            return self.panorama(key, info)
         cells = sorted(self.cells.get(key, ()))
         boxes = [(c[0], c[1], c[0] + c[2], c[1] + c[3]) for c in cells]
         if info["mesh"]:

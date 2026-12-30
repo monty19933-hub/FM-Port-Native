@@ -117,10 +117,16 @@ static func _sided(slot: int, offset: Vector3i) -> Vector3i:
 
 
 func place(slot: int, index: int) -> void:
-	var spot: Array = PLACES[index]
-	target = fighters[slot].center
+	cut(slot,slot,PLACES[index])
+
+
+# Stand at once at a place given as for a move, seen from one side of the
+# arena. The distance is kept as asked for, not measured again: so it is
+# for the strikes that are repeated, while the other cuts are moves.
+func cut(side: int, slot: int, spot: Array, shift := Vector3i.ZERO) -> void:
+	target = fighters[slot].center+_sided(side,shift)
 	distance = reach(slot,spot[0])
-	yaw = (spot[1]+(5120 if slot>0 else 7168))%4096
+	yaw = (spot[1]+(5120 if side>0 else 7168))%4096
 	pitch = (spot[2]+4096)%4096
 	turn(4096,0,0)
 	_mark()
@@ -265,6 +271,8 @@ func step() -> void:
 						var most := spec.y if spec.y else 2000
 						ends[i] = from+d.clampi(-most,most)
 			SHAKE:
+				# With both ends shaken the eye keeps its place about the target.
+				trailing += 1
 				if e<n:
 					ends[i] = Vector3i(_jolt(from.x,spec.x),ends[i].y,_jolt(from.z,spec.x))
 				else:

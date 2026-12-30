@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(FMPort
-  VERSION 0.12.64
+  VERSION 1.0.0
   DESCRIPTION "Disc-backed native Forbidden Memories reimplementation"
   LANGUAGES CXX)
 

@@ -123,8 +123,14 @@ func _make_flare(attacker: int, defender: int) -> void:
 
 
 var composed := false
+# Where the flames around 009 burn, for each of the two.
+var flames := []
 const Director := preload("res://controls/battle_director.gd")
 const Lags := preload("res://controls/battle_lags.gd")
+const Loads := preload("res://controls/battle_loads.gd")
+# A load holds up the step after the one that it was measured with; the
+# first one, which gets the effect ready, holds up its own.
+const LEAD := 1
 const Shield := preload("res://controls/arena_shield.gd")
 # After the last step of a battle the arena takes this long to go dark.
 const OUTRO := 26
@@ -133,6 +139,13 @@ const DAYLIGHT := [42,27,84,55,126,84,3,168]
 # The step of the battle that each tick shows, from the launch on, and
 # the tick of the attack effect that belongs to it.
 var passes := PackedInt32Array()
+# The field of the duel, the steps before the entrance, and where the
+# panorama stands with each step from then on.
+const Stage := preload("res://controls/arena_stage.gd")
+var terrain := 0
+var arrival := 0
+var holds := []
+var _skies := PackedInt32Array()
 var cues := PackedInt32Array()
 # Clip, time, entry clip and entry time of both monsters at each tick.
 var stances := PackedInt32Array()
@@ -216,11 +229,7 @@ func aim(tick: int, reply: bool, view: Transform3D, shown := -1) -> Aim:
 	var row := (tick+counter_from if reply else tick)*32
 	if not from or row<0 or row>=from.keys.size():
 		return null
-	var there := Transform3D()
-	for col in 3:
-		for line in 3:
-			there.basis[col][line] = from.keys.decode_s16(row+2*(3*line+col))/4096.0
-		there.origin[col] = from.keys.decode_s16(row+18+2*col)
+	var there := _view_at(tick+counter_from if reply else tick,from)
 	var result := Aim.new()
 	var track := counter if reply else strike
 	var known: bool = track.placed(tick)
@@ -307,6 +316,8 @@ func _direct(rigs: Array, winner: int, lead: Motion, ages: Vector2i, seed: int) 
 	director.prepare(rigs,winner,seed)
 	director.open(ages)
 	var views := []
+	_skies.clear()
+	var scroll: int = Stage.TURNED_DARK if terrain==Stage.DARKNESS else Stage.TURNED
 	_middles.clear()
 	_rooms.clear()
 	var poses_at := PackedInt32Array()
@@ -317,8 +328,11 @@ func _direct(rigs: Array, winner: int, lead: Motion, ages: Vector2i, seed: int) 
 	while extra>0 and director.tick<6000:
 		if director.phase>=40:
 			extra -= 1
+		var yaw := director.camera.yaw
 		director.advance()
 		var view := director.camera.view()
+		scroll = Stage.turned(scroll,director.camera.yaw-yaw,terrain)
+		_skies.append_array([scroll,Stage.row_of(director.camera.pitch)])
 		if not view.is_empty():
 			last = view
 		views.append(last)
@@ -341,68 +355,14 @@ func _direct(rigs: Array, winner: int, lead: Motion, ages: Vector2i, seed: int) 
 	if not at.has(40):
 		return false
 	shield = director.shield
-	# From steps to ticks. A crowded effect holds a step for longer; how
-	# long depends on the opponent, so that a recording runs at its own
-	# pace. "cues" is the tick of the recording that shows the same step.
-	passes.clear()
-	cues.clear()
-	var ticks := {}
-	var struck := fighters.y==9 or fighters.x==558
-	var answered := fighters.x==558
-	var strikes := {} if fighters.x==558 and fighters.y!=9 else Lags.STRIKES
-	var strike_ticks := Lags.first_ticks(strikes,fighters.x,views.size())
-	var reply_ticks := Lags.first_ticks(Lags.COUNTERS,fighters.y,views.size())
+	# From steps to ticks: once as if nothing held the original up, which
+	# gives the pictures to measure, and then as long as those take it.
 	var lit := _clock(fighters.x,fighters.y,winner)
-	var next: int = at[12]
-	while next<views.size():
-		var tick := passes.size()
-		for stage in at:
-			if at[stage]==next and not ticks.has(stage):
-				ticks[stage] = tick
-		var held := false
-		if tick>0:
-			if next<=at.get(14,at.get(20,at.get(30,0))):
-				held = Lags.held(strikes if struck else Lags.USUAL_STRIKES,fighters.x,tick)
-			elif at.has(16) and next>at[16] and next<=at[20]:
-				held = Lags.held(Lags.COUNTERS if answered else Lags.USUAL_COUNTERS,fighters.y,tick-ticks[16])
-			elif at.has(22) and next>at[22] and next<=at[23]:
-				held = _still(lit,tick-ticks[22])
-			elif winner==2 and next>at[26] and next<=at[27]:
-				held = _still(lit,tick-ticks[26])
-		var step: int = passes[-1] if held else next
-		passes.append(step)
-		if not at.has(16) or step<at[16]:
-			cues.append(tick if struck else strike_ticks[step-at[12]])
-		else:
-			cues.append(tick-ticks[16] if answered else reply_ticks[step-at[16]])
-		if not held:
-			next += 1
-	meta = [ticks[40],winner,ticks[13],ticks.get(16,-1),ticks.get(17,-1),ticks.get(20,ticks.get(30,-1)),
-			ticks.get(21,ticks.get(31,-1)),ticks.get(22,-1),ticks.get(23,ticks.get(32,-1)),ticks.get(24,-1),
-			ticks.get(25,-1),ticks.get(26,ticks.get(33,-1)),0,[],[]]
-	stances.resize(passes.size()*STANCE)
-	guards.resize(passes.size()*5 if winner==GUARDED else 0)
-	var rows := PackedByteArray()
-	rows.resize(passes.size()*32)
-	for tick in passes.size():
-		var from: int = passes[tick]
-		for i in STANCE:
-			stances[tick*STANCE+i] = poses_at[from*STANCE+i]
-		for i in (5 if winner==GUARDED else 0):
-			guards[tick*5+i] = wards[from*5+i]
-		_write_view(rows,tick,views[from])
-		var light: Motion
-		var index := cues[tick]
-		if from<at.get(14,at.get(20,at.get(30,0))):
-			light = strike_view
-		elif at.has(16) and from>=at[16] and from<at[20]:
-			light = counter_view
-			index += counter_from
-		if light and index<light.frames:
-			for i in 8:
-				rows[tick*32+24+i] = light.keys[index*32+24+i]
-	camera.keys = rows
-	camera.frames = passes.size()
+	var late := PackedByteArray()
+	late.resize(views.size())
+	_lay_out(at,winner,lit,late,views,poses_at,wards)
+	if _pace(rigs,at,late):
+		_lay_out(at,winner,lit,late,views,poses_at,wards)
 	for slot in 2:
 		_mark(slot)
 	_open(director,views,lead,ages)
@@ -414,6 +374,128 @@ func _direct(rigs: Array, winner: int, lead: Motion, ages: Vector2i, seed: int) 
 	if winner==2:
 		_second_flare(falls[1],lit)
 	return true
+
+
+# `late` has the fields beyond two that the original stays with each step.
+# Battles against 009 and those of 558 run as they were recorded instead.
+# "cues" is the tick of the recording of the effect that shows the same step.
+func _lay_out(at: Dictionary, winner: int, lit: PackedByteArray, late: PackedByteArray, views: Array, poses_at: PackedInt32Array, wards: PackedInt32Array) -> void:
+	passes.clear()
+	cues.clear()
+	var ticks := {}
+	var struck := fighters.y==9 or fighters.x==558
+	var answered := fighters.x==558
+	var strikes := {} if fighters.x==558 and fighters.y!=9 else Lags.STRIKES
+	var strike_ticks := Lags.first_ticks(strikes,fighters.x,views.size())
+	var reply_ticks := Lags.first_ticks(Lags.COUNTERS,fighters.y,views.size())
+	var strike_end: int = at.get(14,at.get(20,at.get(30,0)))
+	var next: int = at[12]
+	var owed := 0
+	while next<views.size():
+		var tick := passes.size()
+		for stage in at:
+			if at[stage]==next and not ticks.has(stage):
+				ticks[stage] = tick
+		var held := owed>0
+		if tick>0 and not held:
+			if struck and next<=strike_end:
+				held = Lags.held(strikes,fighters.x,tick)
+			elif answered and at.has(16) and next>at[16] and next<=at[20]:
+				held = Lags.held(Lags.COUNTERS,fighters.y,tick-ticks[16])
+			elif at.has(22) and next>at[22] and next<=at[23]:
+				held = _still(lit,tick-ticks[22])
+			elif winner==2 and next>at[26] and next<=at[27]:
+				held = _still(lit,tick-ticks[26])
+		var step: int = passes[-1] if held else next
+		passes.append(step)
+		if not at.has(16) or step<at[16]:
+			cues.append(tick if struck else maxi(0,strike_ticks[step-at[12]]+Lags.later(Lags.STRIKES_LATER,fighters.x,step-at[12])))
+		else:
+			cues.append(tick-ticks[16] if answered else maxi(0,reply_ticks[step-at[16]]+Lags.later(Lags.COUNTERS_LATER,fighters.y,step-at[16])))
+		if owed>0:
+			owed -= 2
+		elif not held:
+			owed += late[step]
+			next += 1
+	meta = [ticks[40],winner,ticks[13],ticks.get(16,-1),ticks.get(17,-1),ticks.get(20,ticks.get(30,-1)),
+			ticks.get(21,ticks.get(31,-1)),ticks.get(22,-1),ticks.get(23,ticks.get(32,-1)),ticks.get(24,-1),
+			ticks.get(25,-1),ticks.get(26,ticks.get(33,-1)),0,[],[]]
+	stances.resize(passes.size()*STANCE)
+	guards.resize(passes.size()*5 if winner==GUARDED else 0)
+	var rows := PackedByteArray()
+	rows.resize(passes.size()*32)
+	var dark := false
+	for tick in passes.size():
+		var from: int = passes[tick]
+		for i in STANCE:
+			stances[tick*STANCE+i] = poses_at[from*STANCE+i]
+		for i in (5 if winner==GUARDED else 0):
+			guards[tick*5+i] = wards[from*5+i]
+		_write_view(rows,tick,views[from])
+		# An effect that darkened the arena brings the day back in its own
+		# time, also when the attack itself is over.
+		var light: Motion
+		var index := cues[tick]
+		if from<strike_end or dark and not (at.has(16) and from>=at[16]):
+			light = strike_view
+		elif at.has(16) and from>=at[16] and (from<at[20] or dark):
+			light = counter_view
+			index += counter_from
+		dark = false
+		if light and index<light.frames:
+			for i in 8:
+				rows[tick*32+24+i] = light.keys[index*32+24+i]
+				dark = dark or light.keys[index*32+24+i]!=DAYLIGHT[i]
+	camera.keys = rows
+	camera.frames = passes.size()
+	camera.sky.clear()
+	for step in passes:
+		_note_sky(camera,step,arrival+step-at[6])
+
+
+# How long the original stays with the steps of the strike and of the reply.
+func _pace(rigs: Array, at: Dictionary, late: PackedByteArray) -> bool:
+	var loads := Loads.new()
+	var changed := false
+	for reply in [false,true]:
+		if fighters.x==558 or (not reply and fighters.y==9) or (reply and not at.has(16)):
+			continue
+		var from: int = at[16 if reply else 12]
+		var to: int = at[20] if reply else at.get(14,at.get(20,at.get(30,0)))
+		var tick: int = meta[RETURN] if reply else 0
+		var seen := func(step: int) -> float: return drawn(rigs,reply,tick+step,loads)
+		var extra := Loads.extra(fighters.y if reply else fighters.x,fighters.x if reply else fighters.y,reply,to-from+LEAD,seen,terrain)
+		for i in extra.size():
+			late[from+maxi(0,i-LEAD)] += extra[i]
+			changed = changed or extra[i]>0
+	return changed
+
+
+# What the lights of an attack and its target take to draw, by the rule.
+func drawn(rigs: Array, reply: bool, tick: int, loads: Loads) -> float:
+	var other := 0 if reply else 1
+	var track := counter if reply else strike
+	var view := _view_at(tick)
+	var cue := track.display_tick(cues[tick])
+	sample(rigs[other],other,tick)
+	var time := loads.lights(track,cue,aim(cue,reply,view,tick))+Loads.monster(rigs[other],view)
+	if other<flames.size() and not flames[other].is_empty():
+		time += Loads.flames(flames[other],rigs[other].bones[1].origin,passes[tick]-passes[0]+5*other,view)
+	return time
+
+
+func _view_at(tick: int, path := camera) -> Transform3D:
+	var row := tick*32
+	var view := Transform3D()
+	for col in 3:
+		for line in 3:
+			view.basis[col][line] = path.keys.decode_s16(row+2*(3*line+col))/4096.0
+		view.origin[col] = path.keys.decode_s16(row+18+2*col)
+	return view
+
+
+func _note_sky(path: Motion, step: int, since: int) -> void:
+	path.sky.append_array([_skies[2*step],_skies[2*step+1],since])
 
 
 static func _write_view(rows: PackedByteArray, tick: int, view: PackedInt32Array) -> void:
@@ -437,6 +519,10 @@ func _open(director: Director, views: Array, lead: Motion, ages: Vector2i) -> vo
 		_write_view(rows,tick,views[start+tick-48])
 	entrance.keys = rows
 	entrance.frames = count
+	entrance.sky.clear()
+	for tick in count:
+		var held := holds.filter(func(hold): return tick<=hold).size()
+		_note_sky(entrance,start+maxi(tick-48,0),arrival+tick-48+held)
 
 
 # The steps of the lights around a loser. While the most of them are
@@ -553,6 +639,11 @@ func _shown_before(slot: int, track: Array, j: int) -> int:
 	while j>=0 and (not poses.starts[slot].has(j) or (j>=3 and track[j+1]==FMMonsterRig.IDLE and track[j+3]-track[j]==1 and track[j-2]==FMMonsterRig.DEFEAT)):
 		j -= 3
 	return j
+
+
+## The step of the original that a tick shows, counted from the attack on.
+func step(t: int) -> int:
+	return passes[mini(t,passes.size()-1)]-passes[0] if composed else t
 
 
 func sample(rig: FMMonsterRig, slot: int, t: int) -> void:

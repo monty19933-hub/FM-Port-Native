@@ -220,8 +220,12 @@ func _entry_value(clip: int, i: int, tick: float, offset: int, fallback: Vector3
 	if seq.is_empty():
 		return fallback
 	var duration: int = seq[-1][0]
-	if duration>0 and duration<lengths[clip] and tick>duration:
+	if duration>0 and duration<lengths[clip] and tick>=duration:
 		tick = fposmod(tick,duration)
+	elif clip==IDLE and tick==lengths[IDLE]:
+		# As when it is drawn: the end of idling is its first key again,
+		# whose angles may be whole turns away from those of the last.
+		tick = 0
 	for j in range(1,seq.size()):
 		if tick<=seq[j][0]:
 			return _interpolate(_vec(seq[j-1][1]+offset),_vec(seq[j][1]+offset),
@@ -307,11 +311,17 @@ func _geometry(table: int, part: int, bone: int, shared: bool) -> bool:
 		# These four-cornered faces stay while either half faces the
 		# camera. All others go by their first three corners alone.
 		var halves := bool(kind&0x1000000) and n==4
-		var step := (3 if smooth else 2)+(n if textured else 1+int(smooth and n==4))+int(bool(kind&512))
+		# Glass, water, veils and flames let the arena show through, in the
+		# way their texture page says.
+		var clear := bool(kind&0x200000)
+		# A small piece of the texture repeats over the whole face. The word
+		# for the hardware that says which comes ahead of the face.
+		var repeats := bool(kind&512)
+		var step := (3 if smooth else 2)+(n if textured else 1+int(smooth and n==4))+int(repeats)
 		if count>4096 or pos+count*step>WORDS:
 			return false
 		for f in count:
-			var src := 4*(pos+step*f+int(bool(kind&512)))
+			var src := 4*(pos+step*f+int(repeats))
 			var vs := PackedInt32Array()
 			var uv := PackedVector2Array()
 			var clut := data.decode_u16(src+2) if textured else -1
@@ -344,8 +354,19 @@ func _geometry(table: int, part: int, bone: int, shared: bool) -> bool:
 					vertices.append(_vec(verts*4+8*vi))
 					normals.append(_vec(norms*4+8*ni)/4096.0)
 				vs.append(_indices_by_part[id])
-			faces.append([vs,uv,clut,page,data.decode_u32(src)&0xffffff,both_sides,halves])
+			faces.append([vs,uv,clut,page,data.decode_u32(src)&0xffffff,both_sides,halves,(page>>5)&3 if clear else -1,
+				_u(pos+step*f)&0xfffff if repeats else 0])
 	return true
+
+
+## Where a model lies on the disc, counted in models.
+static func place(id: int) -> int:
+	return _indices.get(id,0)
+
+
+## Cards 149, 351 and 379 ask for light that follows each movement.
+func lit_anew() -> bool:
+	return bool(data[0x8990a]&0x20)
 
 
 func load_card(id: int) -> bool:

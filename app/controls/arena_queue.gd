@@ -27,10 +27,12 @@ var next_frame := 1
 var wake := Semaphore.new()
 
 
-func begin(source: FMMonsterArena, cache: String, full := false, survey := false) -> void:
+func begin(source: FMMonsterArena, cache: String, full := false, survey := false, from := 0) -> void:
 	measured = full
 	directed = survey
 	if directed:
+		first_needed = from+1
+		next_frame = first_needed
 		var lengths := source.directions()
 		contact_start = FMMonsterArena.INTRO+source.opening_shift+lengths.x+lengths.y+lengths.z
 		if source.rigs.size()>1:
@@ -39,9 +41,13 @@ func begin(source: FMMonsterArena, cache: String, full := false, survey := false
 	for i in mini(LANES,maxi(1,OS.get_processor_count()-1)):
 		var worker := FMMonsterArena.new()
 		worker.su = source.su
-		if not worker.prepare(cache,ids):
+		worker.land = source.land
+		worker.land_at = source.land_at
+		worker.field = source.field
+		if not worker.prepare(cache,ids,source.field):
 			return
 		worker.angle = source.angle
+		worker.burn_like(source)
 		if directed:
 			worker.focus = source.focus
 			worker.particles = source.particles

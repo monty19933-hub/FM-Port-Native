@@ -59,6 +59,10 @@ func _ready() -> void:
 	table.begin.call_deferred(duel)
 
 
+func hushed() -> bool:
+	return not report and table.hushed()
+
+
 ## Track numbers of the original: the duel, a 3D battle, the results.
 func score() -> int:
 	if report:

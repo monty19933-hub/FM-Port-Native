@@ -21,6 +21,7 @@ var scenes := {}
 var watched := Watch.new()
 var calm := false
 var given_up := 0
+var shutters := 0
 
 
 ## Everything the engine or a script complains about.
@@ -63,11 +64,40 @@ func watch(clip: Dictionary) -> void:
 		check(player.pondered==(FMSoloScreen.PONDERS if gives_up else 0),"%s fields before %s"%[player.pondered,table.moves[table.at].id])
 		given_up += int(gives_up)
 		player.pondered = 0
+	if clip.has("shut"):
+		shutter(clip)
 	for part in [rng.randf(),rng.randf()]:
 		var k := int(part*(int(clip.get("length",2))-1))
 		match clip.kind:
 			"table","battle": check(table.raster.clash(clip,k)!=null,"no picture of "+title)
 			"merge": check(table.raster.merge(table.state,table.merge_order,table.merge_steps,maxi(38,k),table.merge_duration)!=null,"no picture of a merge")
+
+
+# The way into a battle in 3D: the picture goes dark from its edges to the
+# middle, and the music goes with it.
+func shutter(clip: Dictionary) -> void:
+	shutters += 1
+	var start := int(clip.shut)
+	check(table.clips.size()>1 and table.clips[1].kind=="model","no battle in 3D after the shutter")
+	check(int(clip.length)==start+table.raster.SHUT,"the shutter takes %d fields"%(int(clip.length)-start))
+	table.raster.clash(clip,start)
+	var bright: PackedInt32Array = table.raster.pixels.duplicate()
+	for step: int in [7,8,20,34,int(clip.length)-1-start]:
+		table.raster.clash(clip,start+step)
+		var wrong := 0
+		for y in range(0,240,4):
+			var level := clampi(step-7-mini(y/8,29-y/8),0,31)
+			for x in range(0,320,8):
+				var was := bright[320*y+x]
+				var now := table.raster.pixels[320*y+x]
+				for shift: int in [0,5,10]:
+					wrong += int((now>>shift)&31!=maxi(0,((was>>shift)&31)-level))
+		check(wrong==0,"%d wrong points at field %d of the shutter"%[wrong,step])
+	var tick := table.tick
+	for step: int in [0,table.raster.HUSHED-1,table.raster.HUSHED]:
+		table.tick = start+step
+		check(table.hushed()==(step==table.raster.HUSHED),"the music at field %d of the shutter"%step)
+	table.tick = tick
 
 
 func deck(custom: String) -> Array:
@@ -180,6 +210,7 @@ func play(opponent: int, seed: int, moves: int, manifest: String, cards: Array) 
 	player.watch = watch
 	# Every other duel is played by someone in a hurry.
 	player.quick = seed%2==0
+	player.battles = 0 if calm else 1
 	await process_frame
 	await process_frame
 	player.settle()
@@ -245,6 +276,9 @@ func _run() -> void:
 	if calm:
 		check(given_up>0,"the computer gave up no monster")
 		print("given up ",given_up)
+	else:
+		print("battles in 3D ",shutters)
+		check(shutters>0,"no battle in 3D")
 	print("moves ",done)
 	print("scenes ",scenes)
 	for complaint in watched.said:

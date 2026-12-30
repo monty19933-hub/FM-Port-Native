@@ -36,7 +36,7 @@ the left (View, Back, Share or Create) and Start the one on the right.
 | Library | Cross | The card, then the room of its monster |
 | Library | Circle | Back |
 
-The graphics are under OPTION on the main menu. Duels have their own list of
+The graphics and the music are under OPTION on the main menu. Duels have their own list of
 [buttons](DUEL_TABLE.md). In [2P DUEL and TRADE](TWO_PLAYER.md) the first
 controller belongs to player 1 and the second one to player 2. Everywhere
 else every connected controller works.

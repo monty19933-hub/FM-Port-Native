@@ -10,18 +10,17 @@ func _ray(t: Array) -> void:
 	var a := Vector2i(t[1],t[2])
 	var delta := Vector2i(t[6],t[7])-a
 	var count := maxi(absi(delta.x),absi(delta.y))
-	if count==0:
-		return
 	if hd:
 		hd.line(a,a+delta,Color8(t[5]&255,(t[5]>>8)&255,(t[5]>>16)&255),Color8(t[10]&255,(t[10]>>8)&255,(t[10]>>16)&255))
 	for j in count+1:
-		var p := a+Vector2i((Vector2(delta)*(float(j)/count)).round())
+		var p := a+Vector2i((Vector2(delta)*(float(j)/maxi(1,count))).round())
 		if p.x<0 or p.y<0 or p.x>=320 or p.y>=240:
 			continue
 		var dst := 320*p.y+p.x
 		var value := 0
 		for k in 3:
-			var c: int = (((t[5]>>(k*8))&255)*(count-j)+((t[10]>>(k*8))&255)*j)/count
+			# A ray without length is a single dot.
+			var c: int = (((t[5]>>(k*8))&255)*(count-j)+((t[10]>>(k*8))&255)*j)/count if count else (t[5]>>(k*8))&255
 			value |= mini(31,((pixels[dst]>>(5*k))&31)+(c>>3))<<(5*k)
 		pixels[dst] = value
 

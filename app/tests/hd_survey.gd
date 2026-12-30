@@ -418,9 +418,12 @@ func models() -> void:
 			if face[2]<0:
 				continue
 			var page: int = face[3]
-			var slot := FMHdPack.slot(Vector4i((10+id)*2+int(bool(page&128)),0x30000+((page&15)-10)*32768,0x48000+(int(face[2])>>6)*512+((int(face[2])&63)-40)*32,128),rig.data)
+			var slot := FMHdPack.slot(Vector4i((10+id)*2+int(bool(page&128)),0x30000+((page&15)-10)*32768,0x48000+(int(face[2])>>6)*512+((int(face[2])&63)-40)*32,128|(int(face[8])<<12)),rig.data)
 			var info := entry(slot)
 			info.blend |= 1
+			# A small pattern that repeats is remastered as a whole.
+			if int(face[8]):
+				continue
 			var box: Array = info.mesh if not info.mesh.is_empty() else [256,256,0,0]
 			for uv: Vector2 in face[1]:
 				box = [minf(box[0],uv.x),minf(box[1],uv.y),maxf(box[2],uv.x+1),maxf(box[3],uv.y+1)]
@@ -433,3 +436,40 @@ func models() -> void:
 		if i<4:
 			for t in range(0,400,10):
 				await sample("",stage.directed(t))
+
+
+## The places of the battles in 3D, but for the coliseum, which the models
+## stand in: every face and the picture behind, whatever a battle shows of it.
+func arenas() -> void:
+	for ground in range(1,FMMonsterArena.Stage.BLOCKS.size()):
+		var arena := FMMonsterArena.new()
+		if not arena.prepare(cache,[1,9],ground):
+			printerr("Cannot prepare the arena ",ground)
+			failures += 1
+			continue
+		var stage: FMMonsterArena.Stage = arena.stage_mesh
+		stage.prepare(arena)
+		var id := arena.source_id(arena.land)
+		for face in stage.faces:
+			var page: int = face[1]
+			for cell in (5 if face[5] else 1):
+				var column := (page&31)-24+int(face[5])
+				var window: int = face[2] if face[2]&1023 else 0
+				var slot := FMHdPack.slot(Vector4i(id*2+int(bool(page&384)),0x9000+column*0x8000,int(face[3][0]),128|(window<<12)),arena.land)
+				var info := entry(slot)
+				info.blend |= 1
+				if window:
+					continue
+				var box: Array = info.mesh if not info.mesh.is_empty() else [256,256,0,0]
+				for i in range(1,face[3].size(),5):
+					var u: int = face[3][i+2]
+					var v: int = face[3][i+3]+(24+24*cell if face[5] else 0)
+					box = [mini(box[0],u),mini(box[1],v),maxi(box[2],u+1),maxi(box[3],v+1)]
+				info.mesh = box
+		var sky: Array = FMMonsterArena.Stage.SKIES[ground]
+		var clut: int = 0x29000 if sky[4] else FMMonsterArena.Stage._ink(sky[5],sky[6])
+		var behind := entry(FMHdPack.slot(Vector4i(id*2+int(sky[4]),0x9000+sky[2]*0x8000,clut,128),arena.land))
+		behind.blend |= 1
+		# It closes around the arena: no seam where both ends meet.
+		behind.around = [sky[3],0,sky[3]+sky[0]/10,sky[1]]
+		frames += 1

@@ -1,5 +1,6 @@
 #include "fmimport/music.hpp"
 #include "fmimport/importer.hpp"
+#include "studio.hpp"
 
 #include <algorithm>
 #include <array>
@@ -260,6 +261,7 @@ struct Song {
     bool finished=false;
     static constexpr unsigned loudness=150; // of 128, set once by the game
     static constexpr int note_time=3;     // output samples
+    std::unique_ptr<studio::Session> remaster;
 
     Song(const Bank& b, const Bank& p, unsigned id):bank(b),program(p) {
         require(id<57);
@@ -376,6 +378,7 @@ struct Song {
             loudness_of(*v);
             pitch_of(*v);
             v->key_on(bank,tone.start,tone.attack,tone.release);
+            if (remaster) remaster->begin(unsigned(v-voices.data()),mix.size()/2,tone.start,v->wet);
             ++info.notes;
             // Starting a note takes the processor a moment, so chords spread.
             for (int i=0;i<note_time;++i) sample();
@@ -391,8 +394,14 @@ struct Song {
         case 6:
             if (c.mark==20) passes=b;
             else if (c.mark!=30) {
-                if (c.parameter==15) echo.setup(program,b);
-                if (c.parameter==16) echo.depth=int(b)*256;
+                if (c.parameter==15) {
+                    echo.setup(program,b);
+                    if (remaster) remaster->echo(answer());
+                }
+                if (c.parameter==16) {
+                    echo.depth=int(b)*256;
+                    if (remaster) remaster->depth(mix.size()/2,echo.depth/32768.0);
+                }
             }
             break;
         case 7: c.volume=b; update(false); break;
@@ -490,6 +499,7 @@ struct Song {
         std::array<int,2> dry{}, wet{};
         for (auto& v:voices) {
             if (!v.sounding) continue;
+            if (remaster) remaster->follow(unsigned(&v-voices.data()),mix.size()/2,v.envelope.level,v.step,v.left,v.right);
             const int x=v.render(), l=x*v.left>>15, r=x*v.right>>15;
             dry[0]+=l;
             dry[1]+=r;
@@ -497,6 +507,17 @@ struct Song {
         }
         echo.run(dry,wet);
         for (int i:{0,1}) mix.push_back(std::int16_t(limit(limit(dry[i])*0x7ffe>>15)));
+    }
+
+    // What the chip's echo makes of a short burst, at full depth.
+    studio::Shape answer() const {
+        auto copy=echo;
+        copy.depth=0x7fff;
+        return studio::measured([&](double x) {
+            std::array<int,2> out{};
+            copy.run(out,{int(x),int(x)});
+            return std::array<double,2>{double(out[0]),double(out[1])};
+        });
     }
 
     void render() {
@@ -526,6 +547,7 @@ struct Song {
             info.loop_end=unsigned(turns.back());
             require(turns.size()==2 && info.loop_begin<info.loop_end);
         }
+        if (remaster) mix=remaster->finish(mix,info.loop_begin);
     }
     std::size_t stop=~std::size_t{};
     bool stop_set=false;
@@ -555,10 +577,11 @@ struct Song {
 } // namespace
 
 MusicInfo render_music(const std::filesystem::path& cache, unsigned number,
-                       const std::filesystem::path& output) {
+                       const std::filesystem::path& output, bool remastered) {
     const Bank bank(cache/"files"/"DATA"/"SD_BGM.DAT",14675968,bank_hash);
     const Bank program(cache/"files"/"SLUS_014.11",1902592,program_hash);
     Song song(bank,program,number);
+    if (remastered) song.remaster=std::make_unique<studio::Session>(bank.bytes);
     song.render();
     song.save(output);
     return song.info;

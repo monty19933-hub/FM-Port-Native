@@ -4,7 +4,7 @@ config/name="FM Port Native"
 config/description="Ground-up native desktop reimplementation powered by retail data privately imported from a user-owned original disc."
 run/main_scene="res://main.tscn"
 config/icon="res://assets/app_icon.svg"
-config/version="0.12.64"
+config/version="1.0.0-rc.1"
 
 [autoload]
 

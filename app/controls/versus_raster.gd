@@ -1396,7 +1396,25 @@ func clash(clip: Dictionary, frame: int) -> Image:
 	if clip.scene=="use" and clip.has("next_terrain") and frame+int(clip.get("skip",26 if clip.from=="hand" else 0))>=FADES+int(clip.get("show",{}).get("white",31)):
 		terrain = clip.next_terrain
 	compose(moment(clip,frame))
+	if clip.has("shut"):
+		_shut(frame-int(clip.shut))
 	return image()
+
+
+# Before a battle in 3D the picture goes dark from its edges to the middle:
+# every eight rows a field later than those further out, one level a field.
+const SHUT := 53
+const HUSHED := 3
+
+func _shut(step: int) -> void:
+	for band in 15:
+		var level := clampi(step-7-band,0,31)
+		if level==0:
+			return
+		for top: int in [8*band,232-8*band]:
+			darken(level*1057,WIDTH*top,WIDTH*(top+8))
+			if hd:
+				hd.fill(Rect2(0,top,WIDTH,8),rgb(level*1057),FMHdList.Blend.SUBTRACT)
 
 
 # ---- Scenes shared with the one-player duel, on this table.

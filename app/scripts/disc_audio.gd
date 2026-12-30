@@ -23,7 +23,18 @@ var voices: Array[AudioStreamPlayer] = []
 var held := [[-1,0,0],[-1,0,0],[-1,0,0],[-1,0,0]]
 var voice := 0
 var fade := 0.0
+var leaving := 16
 var music := AudioStreamPlayer.new()
+# The soundtrack from the same notes, played with better means. Its songs are
+# kept under their number and this, and take over from the original at the
+# same place, since they are equally long.
+const REMASTERED := 100
+const TURN := 24.0
+var remastered := false
+var other := AudioStreamPlayer.new()
+var turn := 0.0
+# A song that will be needed soon.
+var ahead := -1
 var folder := ""
 const FALLBACK := {0:"menu",10:"city",12:"palace",15:"ground",24:"invasion",27:"heishin",32:"duel"}
 var track := -1
@@ -39,6 +50,7 @@ var muted := false
 
 func _ready() -> void:
 	add_child(music)
+	add_child(other)
 	set_process(false)
 	music.volume_db = MIX
 	for i in 4:
@@ -215,7 +227,10 @@ func _drain() -> void:
 
 static func _render_song(helper: String, cache: String, key: int, path: String) -> AudioStreamWAV:
 	var output := []
-	var status := OS.execute(helper,["music",cache,str(key),path],output,false)
+	var job := ["music",cache,str(key%REMASTERED),path]
+	if key>=REMASTERED:
+		job.append("remastered")
+	var status := OS.execute(helper,job,output,false)
 	if status!=0:
 		return null
 	var data := FileAccess.get_file_as_bytes(path)
@@ -242,6 +257,7 @@ static func _render_song(helper: String, cache: String, key: int, path: String) 
 
 func _silence() -> void:
 	fade = 0.0
+	_end_turn()
 	music.stop()
 	music.stream = null
 	music.volume_db = MIX
@@ -249,59 +265,125 @@ func _silence() -> void:
 
 func _process(delta: float) -> void:
 	if fade>0:
-		fade -= delta*FIELDS/16
+		fade -= delta*FIELDS/leaving
 		if fade>0:
 			music.volume_db = MIX+linear_to_db(fade)
 		else:
 			_silence()
 			_play_requested()
+	if turn>0:
+		turn -= delta*FIELDS/TURN
+		if turn>0:
+			# Parts of the same music, so the sum stays as loud.
+			var level := fade if fade>0 else 1.0
+			music.volume_db = MIX+linear_to_db(maxf((1-turn)*level,0.0001))
+			other.volume_db = MIX+linear_to_db(maxf(turn*level,0.0001))
+		else:
+			_end_turn()
 	if not worker:
-		set_process(fade>0)
+		set_process(fade>0 or turn>0)
 		return
 	if worker.is_alive():
 		return
 	var wav: AudioStreamWAV = worker.wait_to_finish()
 	worker = null
-	set_process(fade>0)
+	set_process(fade>0 or turn>0)
 	if wav:
-		if songs.size()>=3:
-			songs.erase(songs.keys()[0])
+		for key in songs.keys():
+			if songs.size()>=4 and not key in [_wanted(),_version(ahead)]:
+				songs.erase(key)
 		songs[rendering] = wav
 	else:
 		failed[rendering] = true
 	_play_requested()
 
 
-func score(key: int) -> void:
+# Before a battle in 3D the song leaves with the picture, over 33 fields.
+const HUSH := 33
+
+func score(key: int, fields := 16) -> void:
 	if key==track:
 		return
 	track = key
 	# A song leaves over 16 fields before the next one is started.
 	if music.playing and fade<=0:
 		fade = 1.0
+		leaving = fields
 		set_process(true)
 	_play_requested()
 
 
-func _play_requested() -> void:
-	if track<0 or track>56 or muted or folder.is_empty() or (music.playing and fade<=0) or DisplayServer.get_name()=="headless":
+func _version(key: int) -> int:
+	return key+REMASTERED if remastered and key>=0 and not failed.has(key+REMASTERED) else key
+
+
+func _wanted() -> int:
+	return _version(track)
+
+
+func set_remastered(on: bool) -> void:
+	if remastered==on:
 		return
-	if songs.has(track):
+	remastered = on
+	_play_requested()
+
+
+# Have a song ready before it is asked for.
+func expect(key: int) -> void:
+	ahead = key
+	_play_requested()
+
+
+func _prepare() -> void:
+	if ahead>=0 and ahead<=56 and not songs.has(_version(ahead)):
+		_render(_version(ahead))
+
+
+func _render(key: int) -> bool:
+	if worker:
+		return true
+	if importer.is_empty() or failed.has(key):
+		return false
+	rendering = key
+	worker = Thread.new()
+	var path := OS.get_cache_dir().path_join("fm-score-%s-%d-%d.wav"%[OS.get_process_id(),get_instance_id(),Time.get_ticks_usec()])
+	if worker.start(_render_song.bind(importer,source,key,path))==OK:
+		set_process(true)
+		return true
+	worker = null
+	failed[key] = true
+	return false
+
+
+func _play_requested() -> void:
+	if muted or folder.is_empty() or DisplayServer.get_name()=="headless":
+		return
+	if track<0 or track>56:
+		_prepare()
+		return
+	var key := _wanted()
+	if music.playing and fade>0:
+		# It has to be quiet first, but what follows can be made ready.
+		if not songs.has(key) and not songs.has(track):
+			_render(track)
+		return
+	if songs.has(key):
 		if not music.playing:
+			music.stream = songs[key]
+			music.play()
+		elif music.stream!=songs[key]:
+			_turn_to(songs[key])
+		_prepare()
+		return
+	# The original is made much sooner and plays until the other is there.
+	if key!=track and not music.playing:
+		if songs.has(track):
 			music.stream = songs[track]
 			music.play()
+		elif _render(track):
+			return
+	if _render(key):
 		return
-	if not importer.is_empty() and not failed.has(track):
-		if worker:
-			return
-		rendering = track
-		worker = Thread.new()
-		var path := OS.get_cache_dir().path_join("fm-score-%s-%d-%d.wav"%[OS.get_process_id(),get_instance_id(),Time.get_ticks_usec()])
-		if worker.start(_render_song.bind(importer,source,track,path))==OK:
-			set_process(true)
-			return
-		worker = null
-		failed[track] = true
 	if music.playing or not FALLBACK.has(track):
 		return
 	var path := folder.path_join(str(FALLBACK[track])+".wav")
@@ -313,6 +395,31 @@ func _play_requested() -> void:
 		wav.loop_end = wav.data.size()/4
 		music.stream = wav
 		music.play()
+
+
+# Both versions play side by side for a moment.
+func _turn_to(wav: AudioStreamWAV) -> void:
+	_end_turn()
+	var place := music.get_playback_position()+AudioServer.get_time_since_last_mix()
+	var length := float(wav.data.size()/4)/wav.mix_rate
+	if wav.loop_mode==AudioStreamWAV.LOOP_DISABLED and place>=length:
+		return
+	var last := other
+	other = music
+	music = last
+	music.stream = wav
+	music.volume_db = MIX+linear_to_db(0.0001)
+	music.play(fposmod(place,length))
+	turn = 1.0
+	set_process(true)
+
+
+func _end_turn() -> void:
+	turn = 0.0
+	other.stop()
+	other.stream = null
+	if fade<=0:
+		music.volume_db = MIX
 
 
 func toggle() -> void:

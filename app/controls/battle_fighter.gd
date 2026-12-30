@@ -32,6 +32,7 @@ var events: Array = []
 var moves: Array = []
 # Passes in which an effect stops this clip, or puts out the opponent.
 var hold: Array = []
+var bind: Array = []
 var dim: Array = []
 var held := false
 # The time to which a repeated strike returns, and the passes.
@@ -116,12 +117,14 @@ func start(which: int) -> void:
 		state = 2
 	next = which
 	pending = true
+	# Its pose is now taken for the next clip, and it no longer gives way
+	# to an earlier one itself.
+	entry_time = -STEP
 
 
-# Struck again: the reaction starts over from the first idle pose.
+# Struck again: the reaction starts over, from the pose of the first blow.
 func flinch() -> void:
 	_switch(IDLE,Vector2i(IDLE,-STEP))
-	_captured = Vector2i(IDLE,STEP)
 	stopped = false
 
 

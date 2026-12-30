@@ -33,7 +33,7 @@ static func line(r: FMDuelRaster, a: Vector2i, b: Vector2i, from: int, to: int) 
 	blue = (blue<<12)+2048
 	# Only the visible stretch.
 	var first := 0
-	var last := steps
+	var last := steps if d else 0
 	if run>0:
 		first = maxi(first,ceili((-a.x-0.5)*4294967296.0/run)-1)
 		last = mini(last,floori((320.5-a.x)*4294967296.0/run)+1)

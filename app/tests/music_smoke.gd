@@ -51,6 +51,23 @@ func _run() -> void:
 		check(wav.loop_begin=={0:1849344,42:2336768,51:0,54:0}[key],"loop start")
 		check(wav.loop_mode==(AudioStreamWAV.LOOP_DISABLED if key in [51,54] else AudioStreamWAV.LOOP_FORWARD),"loop mode")
 		check(wav.data.count(0)<wav.data.size()/2,"unexpected silence")
+		# The remastered one is as long, turns at the same place, is about as
+		# loud and never overdriven.
+		var better := FMDiscAudio._render_song(helper,cache,key+FMDiscAudio.REMASTERED,path)
+		check(better!=null and not FileAccess.file_exists(path),"remastered score %d"%key)
+		if not better:
+			continue
+		check(better.data.size()==wav.data.size() and better.loop_begin==wav.loop_begin and better.loop_end==wav.loop_end and better.loop_mode==wav.loop_mode,"remastered length %d"%key)
+		var loud := Vector2.ZERO
+		var peak := 0
+		var first := wav.data
+		var second := better.data
+		for i in range(0,first.size()-1,14):
+			var a := first.decode_s16(i)
+			var b := second.decode_s16(i)
+			loud += Vector2(a*a,b*b)
+			peak = maxi(peak,absi(b))
+		check(better.data!=wav.data and absf(linear_to_db(sqrt(loud.y/loud.x)))<2.0 and peak<=32100,"remastered loudness %d"%key)
 	_check_effects(audio)
 	if DisplayServer.get_name()!="headless":
 		audio.score(10)
@@ -68,9 +85,33 @@ func _run() -> void:
 		while audio.fade>0 and Time.get_ticks_msec()<deadline:
 			await process_frame
 		check(not audio.music.playing and audio.music.volume_db==FMDiscAudio.MIX,"faded")
+		# Switched in the middle of a song, it goes on at the same place.
+		audio.score(54)
+		deadline = Time.get_ticks_msec()+10000
+		while not audio.music.playing and Time.get_ticks_msec()<deadline:
+			await process_frame
+		audio.score(46)
+		while not (audio.music.playing and audio.music.stream==audio.songs.get(46)) and Time.get_ticks_msec()<deadline:
+			await process_frame
+		await create_timer(0.5).timeout
+		var place := audio.music.get_playback_position()
+		var since := Time.get_ticks_msec()
+		audio.set_remastered(true)
+		while (audio.turn>0 or audio.music.stream!=audio.songs.get(46+FMDiscAudio.REMASTERED)) and Time.get_ticks_msec()<deadline:
+			await process_frame
+		check(audio.music.playing and not audio.other.playing and audio.music.stream==audio.songs.get(46+FMDiscAudio.REMASTERED),"remastered song")
+		check(absf(audio.music.get_playback_position()-place-(Time.get_ticks_msec()-since)/1000.0)<0.12,"the same place")
+		check(is_equal_approx(audio.music.volume_db,FMDiscAudio.MIX),"full level")
+		audio.expect(54)
+		while not audio.songs.has(54+FMDiscAudio.REMASTERED) and Time.get_ticks_msec()<deadline:
+			await process_frame
+		check(audio.songs.has(54+FMDiscAudio.REMASTERED),"a song made ready")
+		audio.set_remastered(false)
+		check(audio.turn>0 and audio.music.stream==audio.songs.get(46),"back to the original")
 		audio.score(17)
 		audio.stop_all()
+		check(not audio.music.playing and not audio.other.playing,"all quiet")
 	audio.free()
 	if failures==0:
-		print("FM_MUSIC_OK · menu, battle, credits, item, 38 opponent commands")
+		print("FM_MUSIC_OK · menu, battle, credits, item, original and remastered, 38 opponent commands")
 	quit(int(failures>0))

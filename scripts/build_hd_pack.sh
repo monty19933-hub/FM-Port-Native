@@ -53,7 +53,7 @@ survey() {
   fi
 }
 echo "1/3  Listing the textures each screen uses"
-for plan in screens:1 basics:1 moving:1 places:1 cards:8 tales:8 models:80; do
+for plan in screens:1 basics:1 moving:1 places:1 arenas:1 cards:8 tales:8 models:80; do
   count=${plan#*:}
   for ((i = 0; i < count; i++)); do
     while [ "$(jobs -rp | wc -l)" -ge "$survey_jobs" ]; do sleep 0.2; done

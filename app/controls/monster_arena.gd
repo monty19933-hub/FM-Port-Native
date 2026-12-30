@@ -12,7 +12,6 @@ const Stage := preload("res://controls/arena_stage.gd")
 var stage_mesh := Stage.new()
 var _shadow_history := [[],[]]
 var _drawing_beside := false
-var _projected_shell := false
 # The optional third track covers the original phases 10 and 11.
 const RETURN_PATHS := preload("res://controls/arena_return.gd").TABLE
 var focus := []
@@ -49,6 +48,10 @@ func _torch(tick: int) -> void:
 	torch = (1+posmod(tick+phase,12)/4)%3
 var _idle_lights: Array = []
 var su := PackedByteArray()
+# The place of the battle and its part of the archive.
+var field := 0
+var land := PackedByteArray()
+var land_at := 0
 var rigs: Array[FMMonsterRig] = []
 var angle := 0.0
 var centers := {}
@@ -74,6 +77,8 @@ const INTRO := 267
 const REVEAL := 220
 var sweep_cache := {}
 const Summon := preload("res://controls/arena_summon.gd")
+const Flight := preload("res://controls/arena_flight.gd")
+const Glow := preload("res://controls/monster_glow.gd")
 var opening: Summon
 var opening_shift := 0
 var first_flame := 133
@@ -107,13 +112,15 @@ const PAN := [
 func source_id(bytes: PackedByteArray) -> int:
 	if is_same(bytes,su):
 		return 1
+	if is_same(bytes,land):
+		return 1000+field
 	for rig in rigs:
 		if is_same(bytes,rig.data):
 			return 10+rig.model_id
 	return super(bytes)
 
 
-func prepare(cache: String, ids: Array) -> bool:
+func prepare(cache: String, ids: Array, ground := 0) -> bool:
 	flat_art = false
 	measured_pair = false
 	dragon_pair = false
@@ -131,14 +138,8 @@ func prepare(cache: String, ids: Array) -> bool:
 	angle = 0.0
 	if not open(cache) or not FMMonsterRig.open_archive(cache):
 		return false
-	if su.is_empty():
-		var path := cache.path_join("files/DATA/SU.MRG")
-		if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=SU_SHA:
-			return false
-		var archive := FileAccess.open(path,FileAccess.READ)
-		su = archive.get_buffer(0xa7200)
-		if su.size()!=0xa7200:
-			return false
+	if not _open_land(cache,clampi(ground,0,Stage.BLOCKS.size()-1)):
+		return false
 	if ENTRANCE.data().size()!=ENTRANCE.SIZE:
 		return false
 	for id in ids:
@@ -153,12 +154,17 @@ func prepare(cache: String, ids: Array) -> bool:
 			bounds = bounds.expand(rig.bones[rig.owners[i]]*rig.vertices[i])
 		centers[rig] = bounds.get_center()
 		scales[rig] = clampf(365.0/maxf(1,bounds.get_longest_axis_size()),0.05,2.0)
-	dragon_pair = ids==[1,9] and DRAGON.prepare() and SHADOWS.prepare()
-	measured_pair = dragon_pair or (ids==[558,9] and SHOTS.prepare() and WARP.prepare() and POT_FX.prepare() and FINISH.prepare())
+	ignite(FIRST_FIRE)
+	dragon_pair = field==0 and ids==[1,9] and DRAGON.prepare() and SHADOWS.prepare()
+	measured_pair = dragon_pair or (field==0 and ids==[558,9] and SHOTS.prepare() and WARP.prepare() and POT_FX.prepare() and FINISH.prepare())
 	if not rigs.is_empty():
 		for slot in rigs.size():
 			rigs[slot].sample(FMMonsterRig.IDLE,0,-1,FMMonsterRig.IDLE,slot==1)
-			_idle_lights.append(_lighting(rigs[slot].bones))
+			# Three bodies that are shrunk to nothing at rest, and only grow
+			# to attack, are lit as they move. All others keep the light that
+			# falls on them as they stand there at first.
+			var moving: Array[Basis] = []
+			_idle_lights.append(moving if rigs[slot].lit_anew() else _lighting(rigs[slot].bones))
 	if not rigs.is_empty() and Summon.Tracks.CARDS.has(rigs[0].model_id):
 		var row: Array = Summon.Tracks.CARDS[rigs[0].model_id]
 		opening_shift = row[0]
@@ -168,15 +174,41 @@ func prepare(cache: String, ids: Array) -> bool:
 	return not rigs.is_empty()
 
 
+# The effects that all places share, and what belongs to this one.
+func _open_land(cache: String, ground: int) -> bool:
+	if not land.is_empty() and field==ground:
+		return true
+	var path := cache.path_join("files/DATA/SU.MRG")
+	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=SU_SHA:
+		return false
+	var archive := FileAccess.open(path,FileAccess.READ)
+	if su.is_empty():
+		su = archive.get_buffer(0xa7200)
+	land = su
+	land_at = Stage.MODEL
+	if ground!=0:
+		archive.seek(Stage.BLOCKS[ground])
+		land = archive.get_buffer(Stage.BLOCK)
+		land_at = 0
+	field = ground
+	stage_mesh = Stage.new()
+	return su.size()==0xa7200 and land.size()-land_at>=Stage.BLOCK
+
+
 func _polygon(t: Array) -> void:
 	_triangle(t,1,6,11)
 	if t.size()==21:
 		_triangle(t,6,11,16)
 
 
-func _floor_plane(page: int, mask: int, t: Array) -> void:
+# The piece of a texture that repeats, as the hardware is told.
+func _repeat(mask: int) -> void:
 	window_mask = Vector2i(mask&31,(mask>>5)&31)*8
 	window_offset = Vector2i(((mask>>10)&31)*8 & window_mask.x,((mask>>15)&31)*8 & window_mask.y)
+
+
+func _floor_plane(page: int, mask: int, t: Array) -> void:
+	_repeat(mask)
 	surface_8bit = page>=128
 	additive = page==59
 	match page:
@@ -436,7 +468,7 @@ func _victory_shot(time: int) -> Image:
 			surface = rigs[item[3]].data
 			surface_base = item[4]
 			surface_8bit = item[5]
-			_lit_face(item[2],item[6])
+			_lit_face(item[2],item[6],item[7],item[8])
 			continue
 		var p: int = item[2]
 		var x := stream.decode_s16(p+2)
@@ -751,7 +783,7 @@ func _draw_ordered(time: int, stream: PackedByteArray, aura: int, fx: int, pot: 
 			surface = rigs[item[3]].data
 			surface_base = item[4]
 			surface_8bit = item[5]
-			_lit_face(item[2],item[6])
+			_lit_face(item[2],item[6],item[7],item[8])
 			continue
 		var i: int = item[2]
 		var source: PackedByteArray = sources[kind]
@@ -778,7 +810,28 @@ func _draw_ordered(time: int, stream: PackedByteArray, aura: int, fx: int, pot: 
 	framebuffer_texture = false
 
 
-func _lit_face(t: Array, fade: int) -> void:
+func _lit_face(t: Array, fade: int, clear := -1, repeats := 0) -> void:
+	if t.size()==3:
+		_dot(t[0],t[1],t[2])
+		return
+	if repeats:
+		_repeat(repeats)
+		_lit_face(t,fade,clear)
+		_repeat(0)
+		return
+	# What only adds its light needs no mask to fade. The other faces that
+	# let the arena show through fade like solid ones.
+	if clear==1 or (clear>=0 and (fade<0 or fade>=128)):
+		average_texture = clear==0
+		additive = clear==1
+		subtract_texture = clear==2
+		quarter_texture = clear==3
+		_polygon(t)
+		average_texture = false
+		additive = false
+		subtract_texture = false
+		quarter_texture = false
+		return
 	# Subtract the white mask before adding this primitive.
 	if fade>=0:
 		shadow_level = fade
@@ -788,6 +841,16 @@ func _lit_face(t: Array, fade: int) -> void:
 	_polygon(t)
 	if fade>=0:
 		additive = false
+
+
+# One pixel that adds its light.
+func _dot(color: int, x: int, y: int) -> void:
+	if hd:
+		hd.fill(Rect2(x,y,1,1),rgb(color),FMHdList.Blend.ADD)
+	if x<0 or x>319 or y<0 or y>239:
+		return
+	var dst := pixels[y*320+x]
+	pixels[y*320+x] = mini(31,(dst&31)+(color&31))|mini(992,(dst&992)+(color&992))|mini(31744,(dst&31744)+(color&31744))
 
 
 # Use the measured motion of each side. For a new pairing switch
@@ -933,6 +996,29 @@ func _direct_camera(age: int, lengths: Vector3i) -> void:
 		focus[1].stage(self,stage_mesh,reverse[0]+index)
 
 
+# One monster as a picture shows it, counted from the first of the reveal.
+func _pose(slot: int, f: int, lengths: Vector3i) -> void:
+	var rig := rigs[slot]
+	var t := f-INTRO-lengths.x-lengths.y-lengths.z
+	if t<0 or rigs.size()==1:
+		var age := f-INTRO-1
+		if slot==1:
+			age -= lengths.x+lengths.y
+		var entry := summon_entry(slot)
+		if _summon_sort and slot==0 and REVEAL_HOLDS.has(rig.model_id) and f<=INTRO:
+			var pose := opening.reveal_tick(f+opening_shift)
+			entry += pose-47-reveal_age(0,age,0)
+		_summoning(slot,age,entry)
+	elif finale:
+		finale.sample(rig,slot,t)
+	elif slot==1:
+		_idle(1,t+lengths.z-rig.lengths[FMMonsterRig.SUMMON])
+	elif t<rig.lengths[FMMonsterRig.ATTACK]:
+		rig.sample(FMMonsterRig.ATTACK,t,focus[0].info[11])
+	else:
+		_idle(0,t-rig.lengths[FMMonsterRig.ATTACK])
+
+
 # Workers can receive any subsequence of the timeline. Fill only the
 # missing span samples, then restore the requested pose even on a rewind.
 # No framebuffer, effect, or game state is advanced while filling a gap.
@@ -943,27 +1029,18 @@ func _pose_shadow(slot: int, index: int, lengths: Vector3i, opacity := -1) -> vo
 	var rig := rigs[slot]
 	var first := start+history.size()
 	for f in range(mini(index,first),index+1):
-		var t := f-contact_start
-		if t<0 or rigs.size()==1:
-			var age := f-INTRO-1
-			if slot==1:
-				age -= lengths.x+lengths.y
-			var entry := summon_entry(slot)
-			if _summon_sort and slot==0 and REVEAL_HOLDS.has(rig.model_id) and f<=INTRO:
-				var pose := opening.reveal_tick(f+opening_shift)
-				entry += pose-47-reveal_age(0,age,0)
-			_summoning(slot,age,entry)
-		elif finale:
-			finale.sample(rig,slot,t)
-		elif slot==1:
-			_idle(1,t+lengths.z-rig.lengths[FMMonsterRig.SUMMON])
-		elif t<rig.lengths[FMMonsterRig.ATTACK]:
-			rig.sample(FMMonsterRig.ATTACK,t,focus[0].info[11])
-		else:
-			_idle(0,t-rig.lengths[FMMonsterRig.ATTACK])
+		_pose(slot,f,lengths)
 		if f>=first:
 			var previous: Vector2i = Vector2i.ZERO if history.is_empty() else history[-1]
 			history.append(Stage.shadow_span(rig,previous))
+			if glows[slot]:
+				glows[slot].follow(rig.bones,_moves(f-contact_start))
+	if rig.model_id==FLAMING:
+		var t := index-contact_start
+		_flame_base[slot] = rig.bones[1].origin
+		_flame_step = finale.step(t) if finale and t>=0 else t
+	if glows[slot]:
+		_show_glow(slot,index-contact_start,contact_start,index-start)
 	stage_mesh.shadow(self,rig,slot==1,history[index-start],128 if opacity<0 else opacity)
 
 
@@ -1030,6 +1107,9 @@ func directed(index: int) -> Image:
 
 func prepare_finish(winner: int) -> bool:
 	_shadow_history = [[],[]]
+	for glow in glows:
+		if glow:
+			glow.restart()
 	finale = null
 	if rigs.size()!=2 or not _director():
 		return false
@@ -1040,6 +1120,52 @@ func prepare_finish(winner: int) -> bool:
 	return true
 
 
+# A monster begins to move as soon as it has been read from the disc, the
+# attacker first. Its age when the entrance begins depends only on itself:
+# a little under 274 steps, less the further back on the disc it lies. The
+# recordings have the same age, but without the full turns of the motion.
+const OLDEST := 273.4
+const YOUNGER := 0.02513
+
+
+# Pictures of the empty arena before the first with number zero.
+func lead() -> int:
+	return Flight.lead(field)
+
+
+# Steps from the first of the arena to the first of the attacker's entrance.
+# Some models hold a picture back, which does not count.
+func arrival() -> int:
+	var held: int = REVEAL_HOLDS.get(rigs[0].model_id,[]).size()
+	return INTRO+opening_shift+1-held+Flight.lead(field)
+
+
+func _arrived(slot: int) -> int:
+	var id := rigs[slot].model_id
+	# In the dark arena both have longer to wait.
+	var late := lead()-Flight.LEAD
+	var entry := summon_entry(slot)
+	if finale and not finale.opening.is_empty():
+		entry -= late
+	var period := maxi(1,rigs[slot].lengths[FMMonsterRig.IDLE])
+	return late+entry+period*roundi((OLDEST-YOUNGER*FMMonsterRig.place(id)-entry)/period)
+
+
+# Steps from the attacker's arrival to the defender's: the time to read one
+# model, and to move from the end of the first to the start of the second.
+# Within half a minute of the disc the drive needs no long move. This gives
+# 65 of 100 measured battles exactly and 93 of 100 to within a step.
+const READING := 155.4
+const MOVING := 0.0508
+const NEAR := 8
+const NEARBY := 17.0
+
+
+func _reading() -> int:
+	var way := absi(FMMonsterRig.place(rigs[1].model_id)-FMMonsterRig.place(rigs[0].model_id)-1)
+	return ceili((READING+MOVING*way-(NEARBY if way<=NEAR else 0.0))/2.0)
+
+
 # Every battle is worked out from both cards. The recordings remain as
 # the reference that the tests hold it against.
 func prepare_live(winner: int, seed := 0) -> bool:
@@ -1047,16 +1173,15 @@ func prepare_live(winner: int, seed := 0) -> bool:
 	finale = null
 	if rigs.size()!=2 or not _director():
 		return false
+	ignite(seed if seed else FIRST_FIRE)
 	var path := Finish.new()
 	# How far both are into their idle motion when the entrance begins.
-	var lead: Array = focus[0].info
-	var ages := Vector2i(summon_entry(0),summon_entry(1))
-	if rigs[1].model_id==9:
-		ages.y -= lead[3]+lead[4]
-	else:
-		var reference := Motion.new()
-		reference.load_card(558)
-		ages.y -= reference.info[3]+int(focus[1].info[6])
+	var first := _arrived(0)
+	var ages := Vector2i(summon_entry(0)+lead()-Flight.LEAD,first-_reading())
+	path.flames = flames
+	path.terrain = field
+	path.arrival = arrival()+Flight.MOVED
+	path.holds = REVEAL_HOLDS.get(rigs[0].model_id,[])
 	if not path.prepare_live(rigs,winner,focus[0],ages,seed):
 		return prepare_finish(winner)
 	finale = path
@@ -1099,7 +1224,6 @@ func resolution(t: int) -> Image:
 		finale.camera.stage(self,stage_mesh,t)
 	torch = 0
 	var measured := projected.ticks>0
-	_projected_shell = false
 	var layered: bool = measured and projected.enqueue(self,effect_tick,finale.aim(effect_tick,replying,camera_space,t))
 	if layered:
 		# A spell's own backdrop fills the last bucket of the ordering
@@ -1153,7 +1277,6 @@ func resolution(t: int) -> Image:
 	for slot in [far,1-far]:
 		if opacity[slot]!=0:
 			_directed_pose(slot,opacity[slot])
-	_projected_shell = false
 	if dissolve:
 		lights.enqueue(self,flash)
 		lights.queue_halo(self,flash)
@@ -1164,7 +1287,7 @@ func resolution(t: int) -> Image:
 				surface = rigs[item[3]].data
 				surface_base = item[4]
 				surface_8bit = item[5]
-				_lit_face(item[2],item[6])
+				_lit_face(item[2],item[6],item[7],item[8])
 			elif item[1]==7:
 				projected.paint(self,item[2],item[3] if item.size()>3 else PackedInt32Array())
 			elif item[1]==8:
@@ -1276,6 +1399,7 @@ static func _perspective(z: int) -> int:
 # 0x1ff648 and 0x1ff668. The game divides each world basis by
 # its largest absolute component (not its column lengths). Truncate
 # toward zero before multiplying by the three Q12 light directions.
+# A bone that is shrunk to nothing is lit as if it had never turned.
 static func _lighting(bones: Array[Transform3D], turn := Basis.IDENTITY) -> Array[Basis]:
 	var out: Array[Basis] = []
 	for bone in bones:
@@ -1284,8 +1408,11 @@ static func _lighting(bones: Array[Transform3D], turn := Basis.IDENTITY) -> Arra
 		for c in 3:
 			var v := Vector3i((m[c]*4096.0).round())
 			peak = maxi(peak,maxi(absi(v.x),maxi(absi(v.y),absi(v.z))))
+		if peak==0:
+			m = Basis.IDENTITY
+			peak = 4096
 		for c in 3:
-			var v := Vector3i((m[c]*4096.0).round())*4096/maxi(1,peak)
+			var v := Vector3i((m[c]*4096.0).round())*4096/peak
 			m[c] = Vector3(
 				(-2000*v.x-3333*v.y-1333*v.z)>>12,
 				(2000*v.x-3333*v.y+1333*v.z)>>12,
@@ -1421,6 +1548,11 @@ func _draw_model(slot: int, clip: int, tick: float, calibrated := false, pan := 
 		if vs.size()==4:
 			depth = (total+int(coords[vs[3]].z))>>4
 		visible.append([(depth<<20)+index,face])
+	if pan==-2 and _flame_base[slot]!=null:
+		_flames(visible,slot,128 if fade<0 else fade)
+		_flame_base[slot] = null
+	if pan==-2 and slot<glows.size() and glows[slot] and glows[slot].shown:
+		glows[slot].enqueue(self,visible,rig.bones,_glow_picture[slot],128 if fade<0 else fade)
 	if not framebuffer_texture and not _summon_sort:
 		visible.sort_custom(func(a,b): return a[0]>b[0])
 	surface = rig.data
@@ -1428,13 +1560,12 @@ func _draw_model(slot: int, clip: int, tick: float, calibrated := false, pan := 
 		var face: Array = part[1]
 		var page: int = face[3]
 		var clut: int = face[2]
-		# 072's 104 GT3 + 24 GT4 shell faces are already in the
-		# return queue as translucent polygons. Do not also draw
-		# the opaque mesh behind them. The other 720 faces remain.
-		if _projected_shell and slot==0 and rig.model_id==72 and page==156 and clut==40:
-			continue
 		var t := []
-		if clut>=0:
+		if part.size()>2:
+			surface_base = 0x49800
+			surface_8bit = false
+			t = part[2]
+		elif clut>=0:
 			surface_base = 0x30000+((page&15)-10)*32768
 			surface_8bit = bool(page&128)
 			t.append(0x48000+(clut>>6)*512+((clut&63)-40)*32)
@@ -1448,12 +1579,12 @@ func _draw_model(slot: int, clip: int, tick: float, calibrated := false, pan := 
 			var uv: Vector2 = face[1][j]
 			t.append_array([int(p.x),int(p.y),int(uv.x),int(uv.y),shades[vs[j]]])
 		if _summon_sort:
-			_ordered.append([part[0],4,t,slot,surface_base,surface_8bit,fade])
+			_ordered.append([part[0],4,t,slot,surface_base,surface_8bit,fade,face[7],face[8]])
 		elif framebuffer_texture:
 			# The model's projected Z bucket starts at OT index 366.
-			_ordered.append([part[0]+(366<<20)+(slot<<16),4,t,slot,surface_base,surface_8bit,fade])
+			_ordered.append([part[0]+(366<<20)+(slot<<16),4,t,slot,surface_base,surface_8bit,fade,face[7],face[8]])
 		else:
-			_lit_face(t,fade)
+			_lit_face(t,fade,face[7],face[8])
 	if reveal:
 		if not background.is_empty():
 			var amount := age-REVEAL+1
@@ -1472,6 +1603,114 @@ func _draw_model(slot: int, clip: int, tick: float, calibrated := false, pan := 
 				hd.collapse(self)
 		if pan!=-2:
 			_entrance_fx(age,false)
+
+
+# 009 burns. Sixteen squares of 192 units face the camera around its skull.
+# Each shows one of eight pictures of a flame, the next on every step, and
+# rises 25 units with it. Where they burn is drawn anew for every battle:
+# two angles, how far out, and a first picture.
+const FLAMING := 9
+const FLAMES := 16
+const FIRST_FIRE := 0x547d8954
+const FLAME_FACE := [[],[],0,0,0,true,false,1,0]
+var flames := [PackedInt32Array(),PackedInt32Array()]
+var flame_clock := 2
+# Set for each picture that has no recorded flames.
+var _flame_base := [null,null]
+var _flame_step := 0
+# The lights that 417 and 142 carry around, or null.
+var glows := [null,null]
+var _glow_picture := [0,0]
+
+
+func ignite(seed: int, clock := 2) -> void:
+	flame_clock = clock
+	flames = []
+	var noise := seed&0xffffffff
+	for slot in rigs.size():
+		var spots := PackedInt32Array()
+		if rigs[slot].model_id==FLAMING:
+			for i in FLAMES:
+				var drawn := []
+				for j in 4:
+					noise = (noise*0x41c64e6d+12345)&0xffffffff
+					drawn.append((noise>>16)&0x7fff)
+				var out: int = drawn[2]%200
+				var height := _turned(drawn[0]&4095)
+				var around := _turned(drawn[1]&4095)
+				var wide := out*height.x/4096
+				spots.append_array([wide*around.x/4096,wide*around.y/4096,out if slot==0 else -out,(drawn[3]>>8)&7])
+		flames.append(spots)
+	glows = [null,null]
+	_shadow_history = [[],[]]
+	for slot in rigs.size():
+		if Glow.carries(rigs[slot].model_id):
+			glows[slot] = Glow.new(rigs[slot].model_id,slot,noise)
+			noise = glows[slot].noise
+
+
+## Another picture of the same battle burns alike.
+func burn_like(source: FMMonsterArena) -> void:
+	flames = source.flames
+	flame_clock = source.flame_clock
+	glows = source.glows.map(func(glow): return glow.twin() if glow else null)
+
+
+# Whether a step of the original begins with this picture of the battle.
+func _moves(t: int) -> bool:
+	return t<=0 or not finale or finale.step(t)!=finale.step(t-1)
+
+
+func _show_glow(slot: int, t: int, contact_start: int, picture: int) -> void:
+	var clock := (finale.step(t) if finale and t>=0 else t)+contact_start-(REVEAL if slot==0 else INTRO)
+	var since := [-1000,-1000]
+	if finale and t>=0:
+		var meta: Array = finale.meta
+		var blow: int = meta[Finish.IMPACT if slot==0 else Finish.RIPOSTE]
+		if blow>=0:
+			since[0] = finale.step(t)-finale.step(blow)
+		if meta[Finish.WINNER] in [1-slot,2] and meta[Finish.FALL]>=0:
+			since[1] = finale.step(t)-finale.step(meta[Finish.FALL])
+	_glow_picture[slot] = picture
+	glows[slot].show(clock,since[0],since[1])
+
+
+# Cosine and sine of 1/4096 turns as the original finds them, by six
+# halving turns and one straight step. They are off by up to 2 percent.
+static func _turned(angle: int) -> Vector2i:
+	var quarter := angle>>10
+	var rest: int = [angle,2047-angle,angle-2048,4095-angle][quarter]
+	var x := 0x9b7
+	var y := 0
+	for i in 6:
+		var step := x>>i
+		if rest>=0:
+			x -= y>>i
+			y += step
+			rest -= [511,302,159,81,41,20][i]
+		else:
+			x += y>>i
+			y -= step
+			rest += [511,302,159,81,41,20][i]
+	var cosine := x-(rest*y>>12)
+	var sine := y+(rest*x>>12)
+	return Vector2i(-cosine if quarter==1 or quarter==2 else cosine,-sine if quarter>1 else sine)
+
+
+func _flames(visible: Array, slot: int, level: int) -> void:
+	var spots: PackedInt32Array = flames[slot]
+	for i in range(0,spots.size(),4):
+		var picture := posmod(_flame_step+flame_clock+spots[i+3]+5*slot,8)
+		var spot: Vector3 = _flame_base[slot]+Vector3(spots[i],spots[i+1]-25*picture,spots[i+2])
+		var p := (camera_space.basis*spot).floor()+camera_space.origin
+		var scale := _perspective(int(p.z))
+		var left := clampi(aim.x+((int(p.x)-96)*scale>>16),-1024,1023)
+		var right := clampi(aim.x+((int(p.x)+96)*scale>>16),-1024,1023)
+		var top := clampi(aim.y+((int(p.y)-96)*scale>>16),-1024,1023)
+		var bottom := clampi(aim.y+((int(p.y)+96)*scale>>16),-1024,1023)
+		var u := 32*picture
+		visible.append([((maxi(0,int(p.z))>>2)<<20)+0xeffff,FLAME_FACE,[0x49040,left,top,u,224,level,right,top,u+31,224,level,
+			left,bottom,u,255,level,right,bottom,u+31,255,level]])
 
 
 func _aura(rig: FMMonsterRig, tick: int, anchor: Vector3) -> void:

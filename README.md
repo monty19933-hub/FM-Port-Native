@@ -22,6 +22,8 @@ not included and cannot be downloaded here.
 1. Get the ZIP for your computer from the Releases page of this repository:
    `macOS-Universal` for Apple silicon and Intel Macs with macOS 13.3 or later,
    `Windows-x64` for Windows 10 and 11. Extract the whole ZIP.
+   The 1.0 test version is the one marked Pre-release at the top; Latest is
+   0.12.64.
 2. Open **FM Port Native**. The apps are not signed with a paid developer
    certificate, so the system asks the first time. On a Mac open it once, then
    choose System Settings, Privacy & Security, Open Anyway. On Windows choose
@@ -30,27 +32,36 @@ not included and cannot be downloaded here.
 4. NEW GAME begins the campaign. Play with the keyboard, the mouse or a
    [controller](docs/CONTROLLER.md).
 
-The Windows version is built on a Mac and has been checked file by file, but
-nobody has played it on Windows yet. Reports are welcome.
+The Windows version is built on a Mac and has been checked file by file, but as
+far as we know nobody has played it on Windows yet.
+[Reports are welcome](docs/TESTING_V1.md).
 
-## Current milestone: 0.12.64 — Lights where they belong
+## 1.0 test version 1
 
-In 3D battles the lights of an attack now fly much closer to where the original
-sends them, whoever the opponent is and wherever the camera stands. For that
-the place of nearly every light of every attack was measured in the original.
-[What changed](docs/VERIFY_V01264.md).
+Every part of the game is there: the campaign from NEW GAME to the credits, Free
+Duel, 2P DUEL, TRADE and Card Studio. Before it is called 1.0, people should try
+it on Windows, with a real controller, and with their ears.
+**[What to try and how to report it](docs/TESTING_V1.md).**
+
+New since 0.12.64: 3D battles take place in the original's seven arenas and keep
+its pace much more closely, lightning, flashes and see-through monsters are no
+longer missing, and the music can be [remastered](#remastered-music).
+[What changed](docs/VERIFY_V100_RC1.md).
+
 See [new controls, branches and remaining gaps](docs/NATIVE_V012.md).
 The whole game can be played with a [controller](docs/CONTROLLER.md).
 F2 opens Studio once the campaign has been beaten. F4 switches between the
 Original picture and Remastered (or Smoothed, until you have built the
 [texture pack](#remastered-graphics)). NEW GAME asks how many
 [cards each win brings](docs/SPOILS.md), 1 to 15.
+F9 switches between original and [remastered music](#remastered-music).
 F7 lists the autosaves made after every duel. F5 edits the current deck
 at a story checkpoint. F6 opens the regular profile menu from the story;
 choose Campaign to resume. Studio campaigns use separate version-locked saves.
 
 See [3D controls and comparison evidence](docs/NATIVE_V011.md)
-and the comparison notes for [0.12.64](docs/VERIFY_V01264.md),
+and the comparison notes for [1.0 test version 1](docs/VERIFY_V100_RC1.md),
+[0.12.64](docs/VERIFY_V01264.md),
 [0.12.63](docs/VERIFY_V01263.md),
 [0.12.62](docs/VERIFY_V01262.md),
 [0.12.61](docs/VERIFY_V01261.md),
@@ -85,31 +96,30 @@ for the illustrated sample, pack format, test hands, deck builder, and saves.
 | Disc importer | C++20 `inspect`, `import`, and `verify` implementation passes the exact-disc integration test without modifying the source |
 | Retail database | Exact cache contains 722 cards, 39 duelists, 25,131 fusions, 34 equip records, 722 thumbnails, and 722 full-art images |
 | Native player | Launches directly into a Godot-rendered exact 320x240 retail title, then the vanilla five-action main menu; no emulator or BIOS is in the player path |
-| New Game and Magic | Original seven starter pools from WA, explicit seed. Set/activate from the back row, play field changes, Dark Hole, Raigeki, LP spells and equipment. Some special interactions remain provisional. |
-| Rituals and traps | 24 disc recipes, guardian choice, ten traps and back-row responses. All 722 cards selectable; effect edge cases and animations remain provisional. |
+| New Game and Magic | Original seven starter pools from WA, explicit seed. Set/activate from the back row, play field changes, Dark Hole, Raigeki, LP spells and equipment. Rare interactions were not all compared with the disc. |
+| Rituals and traps | 24 disc recipes, guardian choice, ten traps and back-row responses. All 722 cards selectable; rare effect cases were not all compared with the disc. |
 | Native Free Duel | Deterministic C++ core owns a playable retail-data vertical slice, actions, opponent turn, result, reward, replay, and save/reload |
 | Retail UI/card pass | Native 320x240 raster, printed card faces, seven terrain boards, animated hand, inspection and guardian UI. Selected frames verified against retail VRAM. |
-| Monster viewer and battles | The private MODEL.MRG reader parses 621 slots. Summon, attack, hit, defeat and victory tracks run in a reconstructed arena. Both summoning sides and first strikes use individual measured camera paths. Cameras, timing and individual effects are not fully matched. |
-| Native campaign | Opening and ruined city, tournament, nine world destinations, optional rescue, shrines, labyrinth, final duels, epilogue and animated credits. Some event gates and camera changes remain provisional. |
-| Audio | SD_SE.DAT effects and embedded monster sound banks. Local native SD_BGM.DAT sequencer with private recording fallback. Timing, dynamics and reverb are approximate. |
+| Monster viewer and battles | The private MODEL.MRG reader parses 621 slots. Every 3D battle is worked out from both cards by the original's rules, in the arena of the duel's terrain, with measured lights and pace. Random sparks and smoke differ; see the [known differences](docs/VERIFY_V100_RC1.md#known-differences). |
+| Native campaign | Opening and ruined city, tournament, nine world destinations, optional rescue, shrines, labyrinth, final duels, epilogue and animated credits. An automatic player finishes it with the cards it wins. Not every order of optional visits was compared with the disc. |
+| Audio | SD_SE.DAT effects and embedded monster sound banks. Local native SD_BGM.DAT sequencer with private recording fallback, and a remastered setting. Dynamics and reverb are close, not identical. |
 | Duels against the computer | Story, Free Duel and Studio duels use the table of 2P Duel, with the computer's hand, cursor and moves shown as on the disc. See [buttons and differences](docs/DUEL_TABLE.md). |
 | 2P Duel and Trade | Both original modes with two controllers or one keyboard, two saves, and tables, spells, traps, combinations and sounds compared with the disc. See the [guide](docs/TWO_PLAYER.md) for the differences that remain. |
 | Controllers | Every screen of the game, with two controllers in 2P Duel and Trade. Checked with simulated events. See the [buttons](docs/CONTROLLER.md). |
 | Prizes | One to fifteen cards for each win, chosen in New Game, from all of the opponent's prize cards. The original's POW and TEC no longer matter. See [cards for each win](docs/SPOILS.md). |
 | Fusions | Mark two to five cards with Up, Down to unmark. Ordered steps, equipment stacks, spell and ritual results, guardian choice and replay. Occupied slots accept one to five hand cards. |
 | Mods | Studio packs can add monsters, artwork, fusions, player decks and guest opponents to Free Duel and separate opt-in campaigns. No retail overrides. |
-| Packages | Ad-hoc-signed Universal 2 macOS native development build; Windows x64 package now includes both native helper executables, with physical Windows runtime acceptance still pending |
+| Packages | Ad-hoc-signed Universal 2 for macOS and x64 for Windows, both with the native helpers. Not yet played on a real Windows computer |
 
-This is a real native campaign and presentation foundation, not yet a claim of
-full retail parity. `NEW GAME` and `LOAD` enter the current native campaign
+The game is complete, but it is not proven identical to the original everywhere.
+`NEW GAME` and `LOAD` enter the current native campaign
 paths. LOAD opens the six-choice profile menu outside active duels and results. Free Duel uses your deck and awards cards and chips to this profile. New Game uses the disc-derived six-character name-entry screen when
 the private v2 extension is installed. `2P DUEL` and `TRADE` are the original
 two-player modes; player 2 has a save of their own ([guide](docs/TWO_PLAYER.md)).
 `OPTION` opens native graphics controls. The modern native hub remains an
-explicit developer/setup fallback. Full campaign parity,
-menu-time RNG consumption, original AI/rank byte parity, complete spell/trap/ritual
-behavior, audio/FMV, and 3D camera/effect parity remain active reverse-engineering
-work.
+explicit developer/setup fallback. The computer's decisions, prizes and events
+were compared with the disc in many single situations, not over whole duels and
+every route.
 
 Supported BIN SHA-256:
 
@@ -196,10 +206,26 @@ beside the native saves as `hd-pack-v1`. Then choose OPTION, Remastered.
 A texture that is not in the pack is shown from the original. After an update
 with new pages, run the same command with `FM_HD_UPDATE=1`. It adds what your
 pack does not have yet and redraws the few pictures a newer version makes
-better: 15 textures were new in 0.12.60, and the large card back no longer
-has seams in packs made after it.
+better: 15 textures were new in 0.12.60, the large card back no longer has
+seams in packs made after it, and the 1.0 test version adds six battle arenas
+and some lightning.
 
-Create the source-clean development packages with:
+## Remastered music
+
+OPTION, or F9 at any time, switches the music between
+Original (the default) and Remastered. The song goes on at the same place.
+
+Remastered plays the same notes with the same instruments from your own disc,
+at the same length and loudness. It takes away the hiss of the packed
+recordings, reads them more finely, spreads them a little wider, uses a smoother
+echo and never clips. Your computer works it out the first time a song is
+needed, in at most a few seconds; until then you hear the original. Nothing is
+downloaded, no network composes anything, and no rendered music is in the
+source or a package. Movies and sound effects stay as they are.
+
+## Packages
+
+Create the source-clean packages with:
 
 ```bash
 ./scripts/package.sh

@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 godot_bin=${GODOT_BIN:-/Applications/Godot.app/Contents/MacOS/Godot}
 dist_root="$repo_root/dist"
-version=$(sed -n 's/^config\/version="\([0-9][0-9.]*\)"$/\1/p' "$repo_root/app/project.godot")
+version=$(sed -n 's/^config\/version="\([0-9][0-9.]*\(-rc\.[0-9][0-9]*\)\{0,1\}\)"$/\1/p' "$repo_root/app/project.godot")
 if [ -z "$version" ]; then
   echo "The native app version is missing or malformed." >&2
   exit 2
@@ -96,7 +96,7 @@ cp "$repo_root/docs/NATIVE_V010.md" "$mac_support/docs/NATIVE_V010.md"
 cp "$repo_root/docs/NATIVE_V011.md" "$mac_support/docs/NATIVE_V011.md"
 cp "$repo_root/docs/NATIVE_V012.md" "$mac_support/docs/NATIVE_V012.md"
 cp "$repo_root/docs/DUEL_TABLE.md" "$repo_root/docs/TWO_PLAYER.md" "$repo_root/docs/SPOILS.md" "$repo_root/docs/CONTROLLER.md" "$mac_support/docs/"
-cp "$repo_root/docs"/VERIFY_V012*.md "$mac_support/docs/"
+cp "$repo_root/docs"/VERIFY_V012*.md "$repo_root/docs"/VERIFY_V1*.md "$repo_root/docs/TESTING_V1.md" "$mac_support/docs/"
 cp "$repo_root/samples/Asterion-Wayfinder.fmpack" "$mac_support/samples/Asterion-Wayfinder.fmpack"
 chmod 755 "$mac_support/bin/fm-import" "$mac_support/bin/fmcore-bridge"
 codesign --force --deep --sign - "$mac_app"
@@ -154,7 +154,7 @@ cp "$repo_root/docs/NATIVE_V010.md" "$windows_support/docs/NATIVE_V010.md"
 cp "$repo_root/docs/NATIVE_V011.md" "$windows_support/docs/NATIVE_V011.md"
 cp "$repo_root/docs/NATIVE_V012.md" "$windows_support/docs/NATIVE_V012.md"
 cp "$repo_root/docs/DUEL_TABLE.md" "$repo_root/docs/TWO_PLAYER.md" "$repo_root/docs/SPOILS.md" "$repo_root/docs/CONTROLLER.md" "$windows_support/docs/"
-cp "$repo_root/docs"/VERIFY_V012*.md "$windows_support/docs/"
+cp "$repo_root/docs"/VERIFY_V012*.md "$repo_root/docs"/VERIFY_V1*.md "$repo_root/docs/TESTING_V1.md" "$windows_support/docs/"
 cp "$repo_root/packaging/BUILD_WINDOWS.md" "$windows_dir/BUILD_WINDOWS.md"
 cp "$repo_root/samples/Asterion-Wayfinder.fmpack" "$windows_support/samples/Asterion-Wayfinder.fmpack"
 cp "$repo_root/CMakeLists.txt" "$windows_support/source/CMakeLists.txt"

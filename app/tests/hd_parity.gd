@@ -327,6 +327,27 @@ func arena() -> void:
 		for i in 18:
 			var t := i*(last-1)/17
 			await sample(tag+"end%03d"%t,stage.resolution(t))
+	# Solid spikes and pillars, a beam of slices, sparks, the red arena and
+	# monsters that the arena shows through.
+	for item in [[152,138,[150,164]],[58,481,[30,45]],[387,605,[70,100]],[159,186,[150]],[168,187,[60,120]],[144,69,[20,60]]]:
+		var stage := FMMonsterArena.new()
+		if not stage.prepare(cache,item.slice(0,2)) or not stage.prepare_live(1):
+			printerr("Cannot prepare arena ",item)
+			failures += 1
+			continue
+		for t in item[2]:
+			await sample("arena-%d-%d-live%03d"%[item[0],item[1],t],stage.resolution(t))
+	# The six other arenas: on the way in, both monsters, the attack and its end.
+	for ground in range(1,7):
+		var stage := FMMonsterArena.new()
+		if not stage.prepare(cache,[72,366],ground) or not stage.prepare_live(0):
+			printerr("Cannot prepare the arena ",ground)
+			failures += 1
+			continue
+		for t in [20,120,230,340]:
+			await sample("ground-%d-%03d"%[ground,t],stage.directed(t))
+		for t in [60,140]:
+			await sample("ground-%d-live%03d"%[ground,t],stage.resolution(t))
 
 
 ## 2P DUEL and TRADE: the table from every side, cards on the move, spells

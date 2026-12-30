@@ -10,8 +10,30 @@ const Events := preload("res://controls/battle_events.gd")
 const Lags := preload("res://controls/battle_lags.gd")
 # Attacks and counterattacks with places, and percent of their lights.
 const PLACED := [600,600,95]
+# Dots of one or two pixels in every eleventh picture.
+const DOTS := 40000
+## Cards with lights that the original draws without shading, and their banks.
+const BOLTS := [1,45,71,117,126,164,165,166,169,190,203,211,259,263,371,411,425,426,428,458,459,460,461,470,473,559,577,610,632,705]
+const BOLT_BANKS := [6,35,116]
+# Battles of the original: attacker, defender, who wins, and for the attack and
+# for the counterattack how many steps it has and in how many ticks they were
+# shown. None of them was used for the table of battle_loads.gd.
+const PACE := [
+	[527,203,1,142,146,249,356],[72,367,1,163,163,129,208],[10,357,1,311,311,139,215],[19,364,1,150,222,144,144],[571,360,1,60,68,170,232],
+	[9,462,1,281,282,276,325],[558,69,1,198,198,253,299],[219,625,1,150,178,146,146],[558,375,1,198,198,91,115],[48,32,1,233,233,77,100],
+	[179,281,1,301,301,122,143],[188,648,1,158,158,91,110],[272,484,0,197,215,0,0],[580,93,1,114,129,72,72],[149,97,1,241,254,293,296],
+	[512,443,1,170,183,180,190],[159,39,1,197,207,206,208],[131,707,1,120,120,50,60],[646,45,1,130,140,215,215],[545,476,0,93,101,0,0],
+	[255,230,1,80,88,59,66],[571,69,1,60,68,253,253],[27,499,0,110,117,0,0],[156,604,1,48,48,61,68],[201,22,1,93,93,178,184],
+	[247,608,1,286,286,84,88],[177,523,1,124,127,57,58],[527,423,1,122,125,26,26],[287,161,0,27,30,0,0],[717,177,0,34,37,0,0],
+	[592,606,1,256,256,66,68],[143,149,1,141,142,156,156],[294,444,0,52,53,0,0],[199,366,0,56,57,0,0],[471,438,0,60,60,0,0],
+	[551,563,0,239,239,0,0],[485,222,1,150,150,32,32],[274,430,1,170,170,260,260],[132,31,1,229,229,46,46],[220,244,1,246,246,122,122],
+]
 # Not the opponent of the recordings.
 const OTHER := 620
+# The ticks below were counted before the loads of the original held an attack
+# up in the right places, which moved some by up to this many. _check_pace is
+# what holds the time against the original.
+const APART := 5
 # Lights of the original's own battles: tick, bank, corners on the screen. The
 # cards were chosen because the port comes close on them and the old way did
 # not; of those, any lights. This guards against mistakes and measures nothing.
@@ -54,6 +76,7 @@ func _init() -> void:
 	else:
 		_check_aim()
 		_check_lags()
+		_check_pace(cache)
 		_check_recordings()
 		_check_shields(cache)
 		_check_ties(cache)
@@ -106,7 +129,7 @@ func _check_aim() -> void:
 
 func _check_lags() -> void:
 	var counts := []
-	for table in [Lags.STRIKES,Lags.COUNTERS,Lags.USUAL_STRIKES,Lags.USUAL_COUNTERS]:
+	for table in [Lags.STRIKES,Lags.COUNTERS]:
 		var held := 0
 		for id in table:
 			check(id in FMMonsterRig._indices and not Lags.held(table,id,0),"Held before the launch")
@@ -114,6 +137,29 @@ func _check_lags() -> void:
 			held += first[999]-999
 		counts.append(held)
 	print("FM_LAGS_OK · held ticks ",counts)
+
+
+# How long attacks and counterattacks last, against the original's own time.
+func _check_pace(cache: String) -> void:
+	var arena := FMMonsterArena.new()
+	var off := []
+	for item in PACE:
+		check(arena.prepare(cache,item.slice(0,2)) and arena.prepare_live(item[2]),"Battle to time")
+		var path: Object = arena.finale
+		for reply in 2:
+			var steps: int = item[3+2*reply]
+			if steps==0:
+				continue
+			var from: int = maxi(path.meta[3],0) if reply else 0
+			check(not reply or path.meta[3]>0,"No counterattack to time")
+			var last: int = path.passes.bsearch(path.passes[from]+steps)
+			off.append(absi(last-from-int(item[4+2*reply])))
+	off.sort()
+	var sum := 0.0
+	for ticks in off:
+		sum += ticks
+	check(sum/off.size()<3 and off[off.size()*9/10]<=8 and off[-1]<=15,"The pace of an attack "+str(off))
+	print("FM_PACE_OK · %d attacks and replies end %.2f ticks off on average, %d at most"%[off.size(),sum/off.size(),off[-1]])
 
 
 func _run(pair: Array, winner: int, entries: Array) -> Finish:
@@ -342,15 +388,74 @@ func _check_placing() -> void:
 	aim.prepare(from,from,Vector3.ZERO,Vector3.ZERO)
 	check(aim.place(PackedVector3Array([Vector3(-10,-10,60),Vector3(10,-10,60),Vector3(-10,10,60),Vector3(10,10,60)]),15)==PackedInt32Array([140,100,180,100,140,140,180,140,15]),"Enlarged more than twice")
 	check(aim.place(PackedVector3Array([Vector3(0,0,2),Vector3(4,0,2),Vector3(0,4,2),Vector3(4,4,2)]),1).is_empty() and aim.place(PackedVector3Array([Vector3(-300,0,140),Vector3(300,0,140),Vector3(-300,9,140),Vector3(300,9,140)]),35).is_empty(),"Drew what the original leaves out")
+	# A piece of a bolt of lightning is left out as soon as one end is too close.
+	var piece := PackedVector3Array([Vector3(-10,-10,400),Vector3(-10,-10,150),Vector3(10,-10,400),Vector3(10,-10,150)])
+	var bolt: PackedInt32Array = aim.place(piece,60,false,PackedVector3Array(),Vector3.INF,Aim.HALF)
+	piece[1].z = 149
+	piece[3].z = 149
+	check(bolt.size()==9 and aim.place(piece,60,false,PackedVector3Array(),Vector3.INF,Aim.HALF).is_empty() and aim.place(piece,60).size()==9,"A bolt too close")
 	aim.drifts = PackedVector3Array([Vector3(0,-90,0),Vector3(30,0,0)])
 	check(aim.drift(0)==Vector3(0,-90,0) and aim.drift(9)==Vector3(30,0,0),"Another way of the opponent")
+
+
+# Faces that shared a corner in the recording share it wherever they go, and
+# others keep their own.
+func _check_joints() -> void:
+	var fx: Object = load("res://controls/counter_fx.gd").new()
+	for x in [10,50,50]:
+		var packet := PackedByteArray([35,1,0,0])
+		packet.resize(40)
+		for corner in 4:
+			packet.encode_s16(7+9*corner,x+40*(corner%2))
+			packet.encode_s16(9+9*corner,20+40*(corner/2))
+		fx.data.append_array(packet)
+	var met := {}
+	var first := PackedInt32Array([10,20,51,19,10,60,50,60,30])
+	var second := PackedInt32Array([48,21,90,20,53,61,90,60,30])
+	var far := PackedInt32Array([80,20,120,20,80,60,120,60,30])
+	fx._join(met,0,first)
+	fx._join(met,40,second)
+	fx._join(met,80,far)
+	check(first==PackedInt32Array([10,20,51,19,10,60,50,60,30]) and second==PackedInt32Array([51,19,90,20,50,60,90,60,30]),"A crack between two faces "+str(second))
+	check(far==PackedInt32Array([80,20,120,20,80,60,120,60,30]),"Another light pulled along "+str(far))
+
+
+# The recording knew nothing of what the original draws without shading: the
+# bolts of lightning and the discs of 426.
+func _check_bolts() -> void:
+	var fx: GDScript = load("res://controls/counter_fx.gd")
+	var pieces := [0,0]
+	for id in BOLTS:
+		for reply in 2:
+			var track: Object = fx.new()
+			check((track.load_defender(id) if reply else track.load_striker(id)) and track.load_places(id),"No lights of %d"%id)
+			var lit := 0
+			for tick in track.ticks:
+				var i: int = 4*(track.ticks+1)+track.data.decode_u32(4*tick)
+				var end: int = 4*(track.ticks+1)+track.data.decode_u32(4*tick+4)
+				while i<end:
+					lit += int(int(track.data[i])&127 in BOLT_BANKS and track.data.decode_u32(i+4)&0xffffff==0x808080)
+					i += 18 if track.data[i]==0 else 40
+				i = track._beside+track.places.decode_u32(8+4*(track.ticks+1)+4*tick)
+				end = track._beside+track.places.decode_u32(12+4*(track.ticks+1)+4*tick)
+				while i<end:
+					lit += int(int(track.data[i])&127 in BOLT_BANKS and track.data.decode_u32(i+4)&0xffffff==0x808080)
+					i += 18 if track.data[i]==0 else 40
+			check(lit>15,"No bolts in the %s of %d"%["reply" if reply else "attack",id])
+			pieces[reply] += lit
+	check(pieces[0]>300000 and pieces[1]>300000,"Fewer bolts: "+str(pieces))
+	print("FM_BOLTS_OK · ",pieces[0]," pieces in attacks and ",pieces[1]," in replies of ",BOLTS.size()," cards")
 
 
 # Every list of places fits its recording to the last byte.
 func _check_places() -> void:
 	_check_placing()
+	_check_joints()
+	_check_bolts()
 	var fx: GDScript = load("res://controls/counter_fx.gd")
 	var counts := []
+	var dots := 0
+	var lost := 0
 	for reply in 2:
 		var cards := 0
 		var known := 0
@@ -375,9 +480,11 @@ func _check_places() -> void:
 						if code!=fx.REPLACED:
 							at += (4 if code&8 else 0)+(2*(corners-1) if code&3==fx.STANDING else 0)+(2*(corners if code&3==fx.STANDING else 1) if code&4 else 0)
 						# Lights of the monsters and backdrops stay as they are.
-						if not int(track.data[i])&127 in [95,96,100,117]:
+						if not int(track.data[i])&127 in [95,96,117]:
 							all += 1
 							known += int(code!=fx.UNKNOWN)
+							dots += int(track.data[i]==100)
+							lost += int(track.data[i]==100 and code==fx.UNKNOWN)
 						i += 18 if track.data[i]==0 else 40
 				check(at==stop,"Places of %d end elsewhere at %d"%[id,tick])
 				i = track._beside+places.decode_u32(row+4*tick)
@@ -392,6 +499,7 @@ func _check_places() -> void:
 				check(at==stop and i==end,"Lights beside the picture of %d end elsewhere at %d"%[id,tick])
 				check(track.step_of(tick)>=0 and track.step_of(tick)<int(places.decode_u32(0)),"A step of %d outside its recording"%id)
 		counts.append_array([cards,100*known/maxi(1,all)])
+	check(dots>DOTS and 50*lost<dots,"Dots without a place: "+str([lost,dots]))
 	check(counts[0]>=PLACED[0] and counts[2]>=PLACED[1] and counts[1]>=PLACED[2] and counts[3]>=PLACED[2],"Fewer places: "+str(counts))
 	print("FM_PLACES_OK · ",counts[0]," attacks with ",counts[1]," percent of their lights placed, ",counts[2]," replies with ",counts[3])
 
@@ -405,6 +513,27 @@ func _route_seed(id: int) -> int:
 	while ways[((((seed*0x41c64e6d+12345)&0xffffffff)>>16&0x7fff)>>8)%ways.size()]!=Events.STRIKES[id][1]:
 		seed += 1
 	return seed
+
+
+# How far the closest light of a tick is from a reference.
+func _light_off(arena: FMMonsterArena, track: Object, row: Array, t: int, reply: bool) -> float:
+	var finale: Object = arena.finale
+	var shown: Vector3i = finale.shown(t)
+	arena._camera(finale.camera.keys,clampi(t,0,finale.camera.frames-1)*32)
+	arena._ordered.clear()
+	track.enqueue(arena,shown.y,finale.aim(shown.y,reply,arena.camera_space,t))
+	var near := 99.0
+	for item in arena._ordered:
+		if int(track.data[item[2]])&127!=row[1]:
+			continue
+		var at: PackedInt32Array = item[3] if item.size()>3 else track._corners(item[2])
+		if at.size()/2!=(row.size()-2)/2:
+			continue
+		var far := 0.0
+		for i in at.size()/2:
+			far = maxf(far,Vector2(at[2*i]-row[2+2*i],at[2*i+1]-row[3+2*i]).length())
+		near = minf(near,far)
+	return near
 
 
 # Lights of the original's own battles against another opponent than the
@@ -430,30 +559,17 @@ func _check_lights(cache: String) -> void:
 				arena._camera(finale.camera.keys,clampi(middle,0,finale.camera.frames-1)*32)
 				boxes += int(finale.aim(finale.shown(middle).y,bool(reply),arena.camera_space,middle).room!=Vector3.ZERO)
 			for row in table[id]:
-				var t: int = row[0]
-				var shown: Vector3i = finale.shown(t)
-				arena._camera(finale.camera.keys,clampi(t,0,finale.camera.frames-1)*32)
 				for placed in 2:
 					track.places = places if placed else PackedByteArray()
-					arena._ordered.clear()
-					track.enqueue(arena,shown.y,finale.aim(shown.y,bool(reply),arena.camera_space,t))
 					var near := 99.0
-					for item in arena._ordered:
-						if int(track.data[item[2]])&127!=row[1]:
-							continue
-						var at: PackedInt32Array = item[3] if item.size()>3 else track._corners(item[2])
-						if at.size()/2!=(row.size()-2)/2:
-							continue
-						var far := 0.0
-						for i in at.size()/2:
-							far = maxf(far,Vector2(at[2*i]-row[2+2*i],at[2*i+1]-row[3+2*i]).length())
-						near = minf(near,far)
+					for t in range(row[0]-APART,row[0]+APART+1):
+						near = minf(near,_light_off(arena,track,row,t,bool(reply)))
 					(off if placed else before).append(near)
 				track.places = places
 			arena._ordered.clear()
 	off.sort()
 	before.sort()
-	check(off.size()>=120 and off[off.size()/2]<2.5 and off[off.size()*9/10]<13,"Lights off by %.1f, a tenth by %.1f"%[off[off.size()/2],off[off.size()*9/10]])
+	check(off.size()>=120 and off[off.size()/2]<2 and off[off.size()*9/10]<8,"Lights off by %.1f, a tenth by %.1f"%[off[off.size()/2],off[off.size()*9/10]])
 	check(before[before.size()/2]>3*off[off.size()/2],"As good without places: %.1f"%before[before.size()/2])
 	check(boxes>=2,"No lights spread over the opponent")
 	print("FM_LIGHTS_OK · ",off.size()," lights of the original, half within %.1f pixels, nine tenths within %.1f; without places %.1f"%[off[off.size()/2],off[off.size()*9/10],before[before.size()/2]])

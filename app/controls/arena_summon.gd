@@ -3,6 +3,11 @@ extends RefCounted
 ## Opening sweep and ritual grids, USA. Each worker owns its projection
 ## buffers. Only the reference parameters are shared, never screen pixels.
 const Tracks := preload("res://controls/summon_tracks.gd")
+const Stage := preload("res://controls/arena_stage.gd")
+const Flight := preload("res://controls/arena_flight.gd")
+# The panorama comes to rest here, and the entrance begins.
+const HALT := 79
+var flight: Flight
 var shift: int
 var merge: int
 var approach: int
@@ -42,21 +47,33 @@ func prepare(id: int) -> bool:
 
 
 func stage(arena, t: int) -> void:
-	arena._camera(camera,24*t)
-	var cell := params[approach*24+t]
-	if t>=91 and t<208 and cache.has(cell) and not FMDuelRaster.lost(cache[cell]):
+	var step := t+Flight.lead(arena.field)
+	if not flight:
+		flight = Flight.new()
+		var dark: bool = arena.field==Stage.DARKNESS
+		flight.prepare(arena.rigs[0],arena.field,arena._arrived(0) if dark else 0,arena.arrival() if dark else -1)
+	if t<0 or (arena.field==Stage.DARKNESS and t<HALT):
+		arena._camera(flight.rows,24*step)
+	else:
+		arena._camera(camera,24*t)
+	# Forest, wasteland, mountain and meadow stand still with the camera.
+	var cell := params[approach*24+(t if t>=0 else posmod(t,12))]
+	var still: bool = t>=91 and t<208 and arena.field not in [Stage.SEA,Stage.DARKNESS]
+	if still and cache.has(cell) and not FMDuelRaster.lost(cache[cell]):
 		arena.bring(cache[cell])
 		return
 	arena.torch = cell
-	if t<12:
-		var light := 72+t
-		var green: int = [47,48,48,49,50,50,51,52,52,53,53,54][t]
-		var tint := [light*3/2+0x10100*light,light+0x10100*green,light/2+0x10100*(green/2),0]
-		arena.stage_mesh.draw(arena,32*(24-2*t),tint)
+	var since := step-Flight.LEAD
+	if since<12:
+		# The light comes up, and with it the glow around the coliseum.
+		var light := maxi(0,72+since)
+		var green := (21*light+5)>>5
+		var tint := [light*3/2+0x10100*light,light+0x10100*green,light/2+0x10100*(green/2),0] if light else []
+		arena.stage_mesh.draw(arena,32*(24-2*since),tint,0,flight.clock(step))
 	else:
-		arena.stage_mesh.draw(arena)
+		arena.stage_mesh.draw(arena,0,Stage.TINT,0,flight.clock(step))
 	arena.torch = 0
-	if t>=91 and t<208:
+	if still:
 		cache[cell] = arena.keep()
 
 
@@ -130,7 +147,7 @@ func flush(arena) -> void:
 			arena.surface = arena.rigs[item[3]].data
 			arena.surface_base = item[4]
 			arena.surface_8bit = item[5]
-			arena._lit_face(item[2],item[6])
+			arena._lit_face(item[2],item[6],item[7],item[8])
 		else:
 			_sheet(arena,item[4])
 			arena.colored = item[3]

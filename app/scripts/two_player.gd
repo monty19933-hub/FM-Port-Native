@@ -166,6 +166,11 @@ func busy() -> bool:
 	return is_instance_valid(loader) or main.screen_host.has_node("TradeScreen") or main.screen_host.has_node("DuelRules") or main.screen_host.has_node("VersusDuel")
 
 
+func hushed() -> bool:
+	var duel := main.screen_host.get_node_or_null("VersusDuel") as FMVersusDuel
+	return duel!=null and duel.hushed()
+
+
 func score() -> int:
 	if main.screen_host.has_node("TradeScreen"):
 		return 45

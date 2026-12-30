@@ -114,14 +114,15 @@ int main(int argc, char** argv) {
     }
 
     try {
-        if (argc == 5 && std::string_view(argv[1]) == "music") {
+        const bool remastered = argc == 6 && std::string_view(argv[5]) == "remastered";
+        if ((argc == 5 || remastered) && std::string_view(argv[1]) == "music") {
             const std::string_view song(argv[3]);
             unsigned number{};
             const auto parsed = std::from_chars(song.begin(), song.end(), number);
             if (parsed.ec != std::errc{} || parsed.ptr != song.end() || number >= 57)
                 throw std::invalid_argument("expected a music index between 0 and 56");
             const auto result = fmimport::render_music(fmplatform::path_from_utf8(argv[2]),
-                number, fmplatform::path_from_utf8(argv[4]));
+                number, fmplatform::path_from_utf8(argv[4]), remastered);
             std::cout << "{\"ok\":true,\"frames\":" << result.frames
                       << ",\"loop_begin\":" << result.loop_begin << ",\"loop_end\":" << result.loop_end
                       << ",\"notes\":" << result.notes << "}\n";

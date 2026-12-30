@@ -921,9 +921,16 @@ func _next_graphics() -> String:
 	return "remastered" if FMHdPack.open() else "modern"
 
 
+func _set_music(profile: String) -> void:
+	sound.set_remastered(profile=="remastered")
+	var saved := AppSettings.save({"music_profile":profile})
+	if saved!=OK:
+		_show_bridge_error("Music changed for this session only",{"error":{"message":error_string(saved)}})
+
+
 func _graphics_options() -> void:
 	var panel := AcceptDialog.new()
-	panel.title = "Display   /   F4 switches during play"
+	panel.title = "Options   /   F4 graphics   ·   F9 music"
 	panel.get_ok_button().text = "Done"
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation",12)
@@ -932,6 +939,7 @@ func _graphics_options() -> void:
 	var installed := FMHdPack.open()
 	var group := ButtonGroup.new()
 	var current: Button
+	box.add_child(_label("GRAPHICS",14,FMUITheme.MUTED))
 	for item in [
 			["original","ORIGINAL","Sharp PS1 pixels   ·   4:3"],
 			["modern","SMOOTHED","The original pictures with softer edges   ·   4:3"],
@@ -946,6 +954,18 @@ func _graphics_options() -> void:
 		if graphics==item[0]:
 			current = button
 		button.pressed.connect(_set_graphics.bind(item[0]))
+	box.add_child(_label("MUSIC",14,FMUITheme.MUTED))
+	var songs := ButtonGroup.new()
+	for item in [
+			["original","ORIGINAL","As the console's sound chip plays it"],
+			["remastered","REMASTERED","The same notes with clearer instruments and a fuller hall"]]:
+		var button := _menu_button(item[1],item[2])
+		button.name = "Music"+str(item[0]).capitalize()
+		button.toggle_mode = true
+		button.button_group = songs
+		button.button_pressed = sound.remastered==(item[0]=="remastered")
+		button.pressed.connect(_set_music.bind(item[0]))
+		box.add_child(button)
 	box.add_child(_label("All use your own game data. No change to gameplay or saves.",14,FMUITheme.MUTED))
 	panel.visibility_changed.connect(func():
 		if not panel.visible:
@@ -1049,7 +1069,7 @@ func _show_native_hub() -> void:
 	studio_button.name = "NativeCardStudioButton"
 	studio_button.pressed.connect(_open_studio)
 	art_box.add_child(studio_button)
-	var display := _menu_button("GRAPHICS   ·   F4", "Original pixels or AI-upscaled pictures")
+	var display := _menu_button("GRAPHICS & MUSIC   ·   F4   F9", "Original or remastered")
 	display.pressed.connect(_graphics_options)
 	art_box.add_child(display)
 	var autosaves := _menu_button("AUTOSAVES   ·   F7", "Go back to the end of an earlier duel")
@@ -1308,11 +1328,17 @@ func _update_music() -> void:
 	if screen_host.has_node("NativeRetailMainMenuScreen") or screen_host.has_node("NativeExactRetailTitleScreen"):
 		sound.score(0)
 		return
+	sound.expect(42 if native_table and is_instance_valid(native_table) or two_player.score()==39 else -1)
 	if native_table and is_instance_valid(native_table):
-		if native_table.phase=="animation" and not native_table.clips.is_empty() and native_table.clips[0].kind=="model":
+		if native_table.hushed():
+			sound.score(-1,sound.HUSH)
+		elif native_table.phase=="animation" and not native_table.clips.is_empty() and native_table.clips[0].kind=="model":
 			sound.score(42)
 		else:
 			sound.score(sound.duel_score(str(current_duel.get("opponent_id",""))))
+		return
+	if two_player.hushed():
+		sound.score(-1,sound.HUSH)
 		return
 	if two_player.score()>=0:
 		sound.score(two_player.score())
@@ -2169,6 +2195,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.keycode==KEY_F4 and event.pressed and not event.echo and not event.alt_pressed:
 		_set_graphics(_next_graphics())
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.keycode==KEY_F9 and event.pressed and not event.echo and not event.alt_pressed:
+		_set_music("original" if sound.remastered else "remastered")
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.keycode==KEY_F7 and event.pressed and not event.echo and app_shell.is_visible_in_tree():
@@ -3073,6 +3103,7 @@ func _load_retail_cache(preferred: String = "") -> void:
 	for card_value: Variant in cards:
 		if typeof(card_value) == TYPE_DICTIONARY:
 			cards_by_id[str(card_value.get("id", ""))] = card_value
+	sound.remastered = AppSettings.data.get("music_profile")=="remastered"
 	sound.configure(cache_dir if cache_valid else "",bool(AppSettings.data.get("muted",false)),_find_importer())
 	if cache_valid:
 		AppSettings.data["cache_dir"] = cache_dir

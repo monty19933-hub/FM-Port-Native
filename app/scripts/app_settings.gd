@@ -24,6 +24,7 @@ func defaults() -> Dictionary:
 		"configured": false,
 		"muted": false,
 		"graphics_profile": "original",
+		"music_profile": "original",
 		"cue_path": "",
 		"cache_dir": cache_path,
 		"last_screen": "title",

@@ -127,7 +127,7 @@ func _parts(slot: FMHdPack.Slot, blend: Blend) -> Array:
 
 
 func sprite(wa: PackedByteArray, page: int, clut: int, x: int, y: int, u: int, v: int, w: int, h: int,
-		eight: bool, shade: int, subtract: bool, mirror: bool, stride: int, add: bool, force_add: bool, id := 0) -> void:
+		eight: bool, shade: int, subtract: bool, mirror: bool, stride: int, add: bool, force_add: bool, id := 0, hue := Color.WHITE) -> void:
 	if x>=320 or y>=240 or x+w<=0 or y+h<=0 or w<=0 or h<=0:
 		return
 	var slot := _find(wa,id,page,clut,eight,stride)
@@ -151,7 +151,7 @@ func sprite(wa: PackedByteArray, page: int, clut: int, x: int, y: int, u: int, v
 		op.blend = part[1]
 		op.to = Rect2(x,y,w,h)
 		op.from = Rect2(u,v,-w,h) if mirror else Rect2(u,v,w,h)
-		op.tint = _weight(Color(level,level,level),part[1])
+		op.tint = _weight(Color(level*hue.r,level*hue.g,level*hue.b),part[1])
 		ops.append(op)
 	_open = null
 	_glass = null
@@ -244,9 +244,12 @@ func polygon(points: PackedVector2Array, colors: PackedColorArray, blend := Blen
 
 func line(a: Vector2, b: Vector2, from: Color, to: Color) -> void:
 	var side := (b-a).normalized().orthogonal()*0.5
-	if side==Vector2.ZERO:
-		side = Vector2(0.5,0)
 	var half := Vector2(0.5,0.5)
+	if side==Vector2.ZERO:
+		# Without length it is a dot.
+		side = Vector2(0,0.5)
+		a.x -= 0.5
+		b.x += 0.5
 	polygon([a+half-side,b+half-side,b+half+side,a+half+side],[from,to,to,from],Blend.ADD)
 
 
@@ -306,10 +309,10 @@ func triangle(raster: FMDuelRaster, t: Array, a: int, b: int, c: int, palette: i
 	if map_page==-4:
 		_lens(t,corners,blend,raster.colored)
 		return
-	if map_page in [-2,-3,-5,-6]:
+	if map_page in [-2,-3,-5,-6,-8,-9]:
 		if map_page==-2:
 			blend = Blend.SUBTRACT
-		elif map_page==-3:
+		elif map_page==-3 or map_page<=-8:
 			blend = Blend.OPAQUE
 		elif blend==Blend.OPAQUE:
 			blend = Blend.ADD

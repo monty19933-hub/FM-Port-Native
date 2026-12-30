@@ -49,16 +49,21 @@ func prepare(rigs: Array, outcome: int, seed := 0) -> void:
 		model.moves = known[1]
 		if seed and Effects.ROUTES.has(id):
 			var ways: Array = Effects.ROUTES[id]
-			model.moves = ways[(camera._random()>>8)%ways.size()]
+			var way := (camera._random()>>8)%ways.size()
+			model.moves = ways[way]
+			if Effects.BLOWS.has(Vector2i(id,way)):
+				model.events = [1,0]+Effects.BLOWS[Vector2i(id,way)]
 		model.hold = Effects.HOLDS.get(id,[])
+		model.bind = Effects.BINDS.get(id,[])
 		model.dim = Effects.DIMS.get(id,[])
 		model.rewinds = Effects.REWINDS.get(id,[])
 	shield.disc = rigs[1].model_id in Shield.CASTERS
 
 
 # Bring both monsters on. The camera stands before the first one as it
-# was measured on arrival, and then trails it. The ages are those of the
-# two idle motions, in ticks, when the first monster starts its entrance.
+# was measured on arrival, and is tied to it long before it can be seen: a
+# monster is not measured again until it begins to show. The ages are those
+# of the two idle motions, in ticks, when the first one starts its entrance.
 const LEAD := 48
 
 
@@ -68,15 +73,17 @@ func open(ages: Vector2i) -> void:
 		model.loaded = true
 		model.measure()
 	camera.place(0,0)
+	camera.measure()
 	camera.queue(true,Vector4i(0,0,0,View.TRAIL),Vector4i(0,0,0,View.TRAIL),View.FOREVER)
 	for slot in 2:
 		var model := fighters[slot]
 		var period := model.length()/16
 		model.time = (posmod(ages[slot]-LEAD-1,period)+1)*16
 		model.level = 0
+	camera.step()
 	for i in LEAD:
-		fighters[0].level = mini(4*i+4,128)
 		_pass()
+		fighters[0].level = mini(4*i+4,128)
 
 
 func _enter(which: int) -> void:
@@ -308,7 +315,10 @@ func _steer(slot: int, move: Array) -> void:
 	if move[2]==5:
 		camera.orbiting = false
 		return
-	var who: int = [slot,1-slot,View.MIDDLE][move[2]]
+	var who: int = [slot,1-slot,View.MIDDLE][move[2]%6]
+	if move[2]>5:
+		camera.cut(who,who,[move[9],move[3],move[4]],Vector3i(move[5],move[6],move[7]))
+		return
 	camera.aim(slot if who==View.MIDDLE else who,who,[move[9],move[3],move[4]],move[8],Vector3i(move[5],move[6],move[7]))
 
 
@@ -323,8 +333,11 @@ func _strike(slot: int) -> void:
 			if striker.clock>=move[0] and striker.clock<=move[1]:
 				_steer(slot,move)
 	striker.held = striker.hold and striker.clock>=striker.hold[0] and striker.clock<=striker.hold[1]
+	if striker.bind:
+		target.held = striker.clock>=striker.bind[0] and striker.clock<=striker.bind[1]
 	if striker.clock in striker.rewinds:
 		striker.time = striker.rewinds[0]
+		striker.span = 0
 		target.flinch()
 	if striker.dim:
 		var age: int = striker.clock-striker.dim[0]

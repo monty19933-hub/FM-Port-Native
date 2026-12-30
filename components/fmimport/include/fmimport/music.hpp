@@ -13,7 +13,9 @@ struct MusicInfo {
 };
 
 // Decode one sequence from a verified USA import. Only creates a new WAV.
+// Remastered, the same notes are played with better means than the console's.
+// Length and loop are the same.
 MusicInfo render_music(const std::filesystem::path& cache, unsigned number,
-                       const std::filesystem::path& output);
+                       const std::filesystem::path& output, bool remastered = false);
 
 } // namespace fmimport

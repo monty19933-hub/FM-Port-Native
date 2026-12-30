@@ -15,6 +15,8 @@ var stride := 3
 var watch := Callable()
 ## Whether nobody plays at the table any more.
 var gone := func() -> bool: return false
+## How many of the next attacks on a monster are to be seen in 3D.
+var battles := 0
 ## The choices the screen has asked for since the last move.
 var asked := []
 
@@ -190,6 +192,10 @@ func perform(id: String) -> void:
 			press("cross")
 			if int(p[2])>=0:
 				to_column(4-int(t.spaces[1-t.mover][int(p[2])]))
+				if battles>0:
+					battles -= 1
+					press("square")
+					return
 			press("cross")
 		"position":
 			to_table(int(t.spaces[t.mover][int(p[1])]),0)

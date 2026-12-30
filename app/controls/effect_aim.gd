@@ -12,6 +12,7 @@ const REACH := 1011.0
 ## Closer than half its lens the original enlarges nothing any further, and
 ## draws up to the very glass. A polygon wider or higher than this is lost.
 const LARGEST := 2.0
+const HALF := LENS/LARGEST
 const CLOSE := 8.0
 const BEHIND := 4000
 const WIDEST := Vector2i(1023,511)
@@ -74,8 +75,10 @@ func corners(points: PackedInt32Array, depth: int, facing := false) -> PackedInt
 
 # The same for a packet whose corners are known in the space before the
 # recorded camera. `pull` moves it, or each corner, in the arena. `hub` is
-# what it turns around if that is not its own middle.
-func place(spots: PackedVector3Array, depth: int, facing := false, pull := PackedVector3Array(), hub := Vector3.INF) -> PackedInt32Array:
+# what it turns around if that is not its own middle. With a `limit` it is
+# left out if any corner is closer, or further away than the original can
+# draw.
+func place(spots: PackedVector3Array, depth: int, facing := false, pull := PackedVector3Array(), hub := Vector3.INF, limit := 0.0) -> PackedInt32Array:
 	var before := 0.0
 	var after := 0.0
 	var seen := PackedVector3Array()
@@ -86,6 +89,8 @@ func place(spots: PackedVector3Array, depth: int, facing := false, pull := Packe
 			for spot in spots:
 				middle += spot/spots.size()
 		var there := _view*(_back*middle+(pull[0] if pull else Vector3.ZERO))
+		if there.z<limit-0.5:
+			return PackedInt32Array()
 		for spot in spots:
 			seen.append(Vector3(there.x+spot.x-middle.x,there.y+spot.y-middle.y,there.z))
 		before = middle.z
@@ -93,6 +98,8 @@ func place(spots: PackedVector3Array, depth: int, facing := false, pull := Packe
 	else:
 		for i in spots.size():
 			var there := _view*(_back*spots[i]+(pull[i] if pull else Vector3.ZERO))
+			if there.z<limit-0.5:
+				return PackedInt32Array()
 			seen.append(there)
 			before += spots[i].z/spots.size()
 			after += there.z/spots.size()
@@ -103,6 +110,8 @@ func place(spots: PackedVector3Array, depth: int, facing := false, pull := Packe
 	var high := Vector2i(-1024,-1024)
 	for p in seen:
 		var large := minf(LARGEST,LENS/maxf(p.z,1))
+		if limit>0 and (absf(160.5+p.x*large)>1024 or absf(120.5+p.y*large)>1024):
+			return PackedInt32Array()
 		var x := clampi(roundi(160+p.x*large),-1024,1023)
 		var y := clampi(roundi(120+p.y*large),-1024,1023)
 		low = Vector2i(mini(low.x,x),mini(low.y,y))
@@ -111,8 +120,14 @@ func place(spots: PackedVector3Array, depth: int, facing := false, pull := Packe
 		result.append(y)
 	if high.x-low.x>WIDEST.x or high.y-low.y>WIDEST.y:
 		return PackedInt32Array()
-	# What is behind all else stays there.
-	result.append(depth if depth>=BEHIND else maxi(1,depth+int((after-before)/4)))
+	# What is behind all else stays there. Many a glow is listed nearer than it
+	# is, by a part of its distance.
+	if depth>=BEHIND:
+		result.append(depth)
+	elif facing and before>CLOSE:
+		result.append(maxi(1,roundi(depth*after/before)))
+	else:
+		result.append(maxi(1,depth+int((after-before)/4)))
 	return result
 
 

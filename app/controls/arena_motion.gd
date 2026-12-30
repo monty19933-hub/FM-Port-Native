@@ -11,6 +11,9 @@ var keys := PackedByteArray():
 		_dims.clear()
 var info: Array
 var frames := 0
+# For each row, if known: how far the panorama behind the arena has turned,
+# where its horizon stands, and the steps since the arena appeared.
+var sky := PackedInt32Array()
 
 
 func load_card(id: int) -> bool:
@@ -23,6 +26,7 @@ func load_card(id: int) -> bool:
 
 func decode(encoded: String, count: int) -> bool:
 	frames = count
+	sky.clear()
 	_dims.clear()
 	var data := Marshalls.base64_to_raw(encoded).decompress(frames*32,FileAccess.COMPRESSION_DEFLATE)
 	if data.size()!=frames*32:
@@ -47,7 +51,13 @@ func stage(arena, renderer, index: int) -> void:
 		for i in [28,26,24]:
 			tint.append(keys[p+i]+0x10100*keys[p+i+1])
 		tint.append(0)
-	renderer.draw(arena,_dim(p>>5),tint)
+	# Five monsters redden the arena while they attack. The horizon is lit
+	# 3 to 2 in red; what its green and blue lack counts twice on the walls.
+	var lost := maxi(0,2*keys[p+28]/3-keys[p+29]) if keys[p+30]==3 else 0
+	var clock := Vector3i(0,0,-1)
+	if sky.size()==3*frames:
+		clock = Vector3i(sky[3*(p>>5)],sky[3*(p>>5)+1],sky[3*(p>>5)+2])
+	renderer.draw(arena,_dim(p>>5),tint,64*lost,clock)
 
 
 # Each row stores the displayed level of the brightest wall. The game

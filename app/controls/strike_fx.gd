@@ -25,19 +25,18 @@ func _line(arena, at: int, moved := PackedInt32Array()) -> void:
 		b = Vector2i(moved[2],moved[3])
 	var delta := b-a
 	var count := maxi(absi(delta.x),absi(delta.y))
-	if count==0:
-		return
 	if arena.hd:
 		arena.hd.line(a,b,Color8(data[at],data[at+1],data[at+2]),Color8(data[at+7],data[at+8],data[at+9]))
 	for j in count+1:
-		var p := a+Vector2i((Vector2(delta)*(float(j)/count)).round())
+		var p := a+Vector2i((Vector2(delta)*(float(j)/maxi(1,count))).round())
 		if p.x<0 or p.y<0 or p.x>=320 or p.y>=240:
 			continue
 		var i := 320*p.y+p.x
 		var value := 0
 		var dither := int(FMRetailTitleScreen.DITHER_MATRIX[(p.y&3)*4+(p.x&3)])
 		for k in 3:
-			var c := (data[at+k]*(count-j)+data[at+7+k]*j)/count
+			# A line without length is a single dot, a spark.
+			var c := (data[at+k]*(count-j)+data[at+7+k]*j)/count if count else data[at+k]
 			# Shaded lines pass through the dither matrix like shaded faces.
 			value |= mini(31,((pixels[i]>>(5*k))&31)+(clampi(c+dither,0,255)>>3))<<(5*k)
 		pixels[i] = value

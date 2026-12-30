@@ -12,6 +12,35 @@ class CueSpy extends FMDiscAudio:
 		heard.append([sample.mix_rate if sample else -1,level])
 
 
+# 009 burns somewhere else in every battle. These are the random numbers that
+# the recordings began with, found by trying all of them against 16 recorded
+# flames, and the picture they showed at the start. In two recordings the
+# reference playback idles one step ahead of the flames.
+const EARLY_FIRE := 0x556074f4
+const LATE_FIRE := 0x547d8954
+
+class Burning extends FMMonsterArena:
+	var behind := 0
+	var lit := []
+	# A new fire starts the history of the shadows again: not without need.
+	func light(fire: Array) -> void:
+		var now := [rigs[0],rigs[1],fire]
+		if now==lit:
+			return
+		lit = now
+		behind = fire[2] if fire.size()>2 else 0
+		if fire.is_empty():
+			flames = [PackedInt32Array(),PackedInt32Array()]
+		else:
+			ignite(fire[0],fire[1])
+	func _pose_shadow(slot: int, index: int, lengths: Vector3i, opacity := -1) -> void:
+		super(slot,index,lengths,opacity)
+		if behind and rigs[slot].model_id==FLAMING:
+			_pose(slot,index-behind,lengths)
+			_flame_base[slot] = rigs[slot].bones[1].origin
+			_pose(slot,index,lengths)
+
+
 func check(ok: bool, message: String) -> void:
 	if not ok:
 		printerr(message)
@@ -112,7 +141,8 @@ func _check_sound_clock(cache: String) -> void:
 				continue
 			for e in clip.cues:
 				if e[1]==-2:
-					flames.append(e[0])
+					# On the arena's own clock, which the way in comes before.
+					flames.append(int(clip.get("survey",0))+e[0])
 				elif e[1]==-1:
 					if effect_start<0:
 						effect_start = e[0]
@@ -468,7 +498,7 @@ func _check_finishes(cache: String) -> void:
 # after comparing old and new with recordings (VERIFY_V01261).
 func _check_arena_light(cache: String) -> void:
 	var digest := HashingContext.new()
-	var a := FMMonsterArena.new()
+	var a := Burning.new()
 	for item in [
 		# 072/366: the ambient light is finer than a displayed level; the
 		# spell backdrop lies under the shadows.
@@ -477,7 +507,7 @@ func _check_arena_light(cache: String) -> void:
 			[352,0,105,"6b2d3eddc9833a884873e029d8353007590323a55117b23e57647c8375d76851","ac7a1e15261845247779d262a98d624a507423e2de43d59f542c54191916a142"],
 			[416,113,127,"f76605e9013d0be343e94b54795c16d2acec316714b72498e6ba91cee07e5ec0","20e83aa50526243c840d3a81d08991ad84e1932358fad77347cd7147855be167"],
 			[512,0,240,"fbf3ff21abd88dfd7ab37f273dcbe1bcb014b6f44f77b11847a8ed35c0c047f2","fbf3ff21abd88dfd7ab37f273dcbe1bcb014b6f44f77b11847a8ed35c0c047f2"],
-			[560,0,138,"1023b8ae3847cfb35417fffac9a30fbfb5cd059282aaf31c0b684f296dc8bc4f","372fa9b01f8585a1d9142680a6e9954a85a07e4710609555844d358441f071c6"],
+			[560,0,138,"1023b8ae3847cfb35417fffac9a30fbfb5cd059282aaf31c0b684f296dc8bc4f","9afdf272d5efe83139b66b9d528adf4f3ac7257c48444f5db5ce1a88fbc1b4ef"],
 		],[]],
 		# 072/017: 072 is struck twice more while it is still falling.
 		[[72,17],[
@@ -486,8 +516,10 @@ func _check_arena_light(cache: String) -> void:
 			[496,0,143,"f016e63bd1056455c0c5bb54fe56ce28fb54bbea36e13cdda17a8bd75e31ed74","d78d3e3f8a6eb329ad3d27d32421d1b4767b7c0c65ceb8230eda2bba6e234326"],
 		],[]],
 		# 072/058: single sheets of a shell keep their inner side.
+		# Below the compared rows, 366 and 058 now throw their needles at every
+		# opponent, as in the original. They were left out before.
 		[[72,58],[
-			[400,0,109,"57262e5baa858bce6c0b6c7b506388745e285a1633bec612fd60b03226571634","d3f3fb854c28a9788d066190286016867c6eab3573dc420164fb80123917febb"],
+			[400,0,109,"57262e5baa858bce6c0b6c7b506388745e285a1633bec612fd60b03226571634","aaf4581cc7016c00b4a42d86aa5929a5d085a214b8cdbff15548178bab936690"],
 			[448,0,154,"6e79b229f794d9f464caac419db7fede1cd4f42cf7ef64fe04e9b580a3425c9b","2c6de30a97e79c0411cdf9e4d293016f6670553b751d03ffe0ea9867186f290c"],
 		],[]],
 		# 119 dissolves its target in mid-spell: fade, absence, no shadow.
@@ -500,19 +532,20 @@ func _check_arena_light(cache: String) -> void:
 		# 009's refraction reads through the texture cache. 448 is drawn in
 		# the second buffer, the others in the first, beside the last picture.
 		[[558,9],[
-			[433,0,169,"2456ae9fbe5c0a9fc9ac9e4e8d4db545a890c9071a3ac016f1cdcc206e0de13d","6bdba564ca6d023cc786a8a61feae1d2861c0ec073ed481370f99862d1ada7b7"],
-			[448,20,148,"cdc762f1006b3b42dceb5ade4f9bba3d26c4409bd57c85b621cc2b909eef9f13","ef0ab9d86fd73c25c6ec7331f4302890c98c3a2aff4bee2ebe67ebcef5adec02"],
-			[455,2,168,"6cdc851d83b0af1104fbb93953405b3196bd0e2d80bf0d8c9c4138da3f318a45","330ce95d8bce79cc7698928d6d9dac4f62316b1da3b0bd774a798cd333492900"],
-			[489,0,157,"e4cbe96acfd8ee7d6707bed6cdb1fdb8c3f7f75391d15dd74e4708712cbf064a","234d4bf017427cf1bedeeeef151f84da05fc137d5a1cf9a7ac4a86abf435f06e"],
-			[517,0,148,"2d13a297a338e18b87ad4b0463d07c1dcc707eb28127aec50d3c4318efda8aaf","60acf4e767a97fe00113b609d144cc6886a1f2887eb58049ea22cc55434cfd56"],
+			[433,0,169,"2456ae9fbe5c0a9fc9ac9e4e8d4db545a890c9071a3ac016f1cdcc206e0de13d","6bdba564ca6d023cc786a8a61feae1d2861c0ec073ed481370f99862d1ada7b7",[LATE_FIRE,6]],
+			[448,20,148,"cdc762f1006b3b42dceb5ade4f9bba3d26c4409bd57c85b621cc2b909eef9f13","ef0ab9d86fd73c25c6ec7331f4302890c98c3a2aff4bee2ebe67ebcef5adec02",[LATE_FIRE,4]],
+			[455,2,168,"6cdc851d83b0af1104fbb93953405b3196bd0e2d80bf0d8c9c4138da3f318a45","330ce95d8bce79cc7698928d6d9dac4f62316b1da3b0bd774a798cd333492900",[LATE_FIRE,4]],
+			[489,0,157,"e4cbe96acfd8ee7d6707bed6cdb1fdb8c3f7f75391d15dd74e4708712cbf064a","234d4bf017427cf1bedeeeef151f84da05fc137d5a1cf9a7ac4a86abf435f06e",[LATE_FIRE,4]],
+			[517,0,148,"2d13a297a338e18b87ad4b0463d07c1dcc707eb28127aec50d3c4318efda8aaf","60acf4e767a97fe00113b609d144cc6886a1f2887eb58049ea22cc55434cfd56",[LATE_FIRE,4]],
 		],[]],
+		# No flame reaches these rows at 462. That recording had another fire.
 		[[3,9],[
-			[64,160,80,"c8d20452d162c908257907e010960809b83449828c0bdda21e2ba9b862e1baf8","9989d9f0f9128816d5130a9b2c9457e91299fde3e380cafd60962c4d69e919fa"],
-			[301,0,100,"72881918347fd307cf63537cc6445dac184b3a94c3d038264459203baab676dc","a264b2a7426c29d2278227392b5f139adb6f236f42e5042d62e6088f0ff1f812"],
-			[462,132,108,"fabd1edd91ccb5d1176ee8dcc5dba1289ef86204798469d7b5e148f9fb38071d","47e10e127137bc9fb49966ed1b559f5581256cac5c4fd8db517c4189f3c5de98"],
-			[568,96,144,"884f84eb3f49abc2cc27ed3b485933720e044bbb7eb6df95b525286fa8fc65e8","4ca48957a4664e96310c932b2f427cf9c0369f544a6e13d5cecc42dde60dd6d6"],
-			[633,0,160,"c38dad358e3e634f107f026f06797b6068712848cf6ce0b9703522ba3072ca01","e8c51ccdef7bd16a7ff343779340d8ebb20fe60eac4028fe8d93ad3786a54734"],
-			[764,0,144,"0b8a651e517fa47cb336fe6e3dbfedc587ec379a36e482ffa8c184d0b4fd08e4","49cd6bad2a29defd801b460e1b69244639516ccbbf7e4d2d09e2df4fe94d627b"],
+			[64,160,80,"c8d20452d162c908257907e010960809b83449828c0bdda21e2ba9b862e1baf8","9989d9f0f9128816d5130a9b2c9457e91299fde3e380cafd60962c4d69e919fa",[EARLY_FIRE,6]],
+			[301,0,100,"72881918347fd307cf63537cc6445dac184b3a94c3d038264459203baab676dc","a264b2a7426c29d2278227392b5f139adb6f236f42e5042d62e6088f0ff1f812",[EARLY_FIRE,6]],
+			[462,132,108,"fabd1edd91ccb5d1176ee8dcc5dba1289ef86204798469d7b5e148f9fb38071d","47e10e127137bc9fb49966ed1b559f5581256cac5c4fd8db517c4189f3c5de98",[]],
+			[568,96,144,"884f84eb3f49abc2cc27ed3b485933720e044bbb7eb6df95b525286fa8fc65e8","4ca48957a4664e96310c932b2f427cf9c0369f544a6e13d5cecc42dde60dd6d6",[EARLY_FIRE,6]],
+			[633,0,160,"c38dad358e3e634f107f026f06797b6068712848cf6ce0b9703522ba3072ca01","e8c51ccdef7bd16a7ff343779340d8ebb20fe60eac4028fe8d93ad3786a54734",[EARLY_FIRE,6]],
+			[764,0,144,"0b8a651e517fa47cb336fe6e3dbfedc587ec379a36e482ffa8c184d0b4fd08e4","49cd6bad2a29defd801b460e1b69244639516ccbbf7e4d2d09e2df4fe94d627b",[EARLY_FIRE,6]],
 		],[
 			[0,0,469,"dd2afe2086d0d374963d451de1bbcf680f763fa1e8ee2e6407d09e1cb2361b8d"],
 			[0,469,997,"8b6c2b1994b31a1b39eb536ea682b1dbac2f5f65c9996aaa8a320b07026e194a"],
@@ -533,6 +566,7 @@ func _check_arena_light(cache: String) -> void:
 	]:
 		check(a.prepare(cache,item[0]) and a.prepare_finish(-1),"Arena probe setup")
 		for shot in item[1]:
+			a.light(shot[5] if shot.size()>5 else [LATE_FIRE,6])
 			a.contact(shot[0])
 			var raster := a.pixels.duplicate()
 			digest.start(HashingContext.HASH_SHA256)
@@ -558,6 +592,11 @@ func _check_arena_light(cache: String) -> void:
 	print("FM_LIGHT_OK · 32 frames, 1336960 reference pixels, 2341 shadow extents")
 
 
+# The surveys of all packets changed with 0.12.65: spikes, sparks and dots were
+# added, and the see-through parts of the monsters left the packets and are
+# drawn with the bodies (research/arena_shards.py, research/arena_bodies.py).
+# After that only the unshaded lightning of the cards in battle_smoke.gd's BOLTS
+# was added; no packet went and no other track changed.
 func _check_strikes(cache: String) -> void:
 	var digest := HashingContext.new()
 	var keys := preload("res://controls/counter_fx.gd")
@@ -573,7 +612,7 @@ func _check_strikes(cache: String) -> void:
 				var shown: int = effect.display_tick(t)
 				check(previous<=shown and shown<=t,"Reversed strike clock "+str(id))
 				previous = shown
-	check(count==621 and digest.finish().hex_encode()=="24b293972f90284749121f1f04f7e1b7238f25ffa34824d2cfe57ff23e587554","Strike timing/packet survey")
+	check(count==621 and digest.finish().hex_encode()=="e024f6fef196b4b81b1a3c1f340c4dcfbbde8c3ffab4a20979b15acbbb4ada16","Strike timing/packet survey")
 	digest.start(HashingContext.HASH_SHA256)
 	for id in FMMonsterRig._indices:
 		var effect = keys.new()
@@ -583,17 +622,18 @@ func _check_strikes(cache: String) -> void:
 		check(effect.load_ribbons(id),"Missing 558 ribbon camera "+str(id))
 		digest.update(effect.data)
 	check(digest.finish().hex_encode()=="614532473cd37188822156164bdb605f1e27260d88364dd353609be0a58127fd","558 defender-specific effects")
-	var arena := FMMonsterArena.new()
+	var arena := Burning.new()
 	for shot in [
-		[1,320,0,240,"84865553ce0ae1b10e59aa0c1a91a9f97e513d24198547c03a024ff26838128f"],
-		[4,64,0,107,"641b2629a11bfaea17df8791f7e0c3a053491b58c3949cf81d71d543c138afdf"],
-		[16,416,0,240,"3da060e53144bc44c3f346182eaaa4edbe51e2a81a32b99faadd25dfc75a5eeb"],
-		[42,96,0,84,"edde57eea3677e2f249c2905c817bb7d6b1ed42ed32c6da66395877775ac812d"],
-		[73,224,0,107,"53c950d791dff857cbf7848d5986c3ab11242eac4778a68315fde02481870704"],
-		[223,176,33,167,"6c9d309c4fdb2fc53742e7201824d7bb0885951560efe19e6e0935cb1b48bb7f"],
-		[37,208,0,144,"32ccea56960fb13e77da8149c8a0a6e35f0ba67f2809db39f264fc214fca5ff6"],
+		[1,320,0,240,"84865553ce0ae1b10e59aa0c1a91a9f97e513d24198547c03a024ff26838128f",[EARLY_FIRE,0]],
+		[4,64,0,107,"641b2629a11bfaea17df8791f7e0c3a053491b58c3949cf81d71d543c138afdf",[EARLY_FIRE,4]],
+		[16,416,0,240,"3da060e53144bc44c3f346182eaaa4edbe51e2a81a32b99faadd25dfc75a5eeb",[EARLY_FIRE,5]],
+		[42,96,0,84,"edde57eea3677e2f249c2905c817bb7d6b1ed42ed32c6da66395877775ac812d",[EARLY_FIRE,6,1]],
+		[73,224,0,107,"53c950d791dff857cbf7848d5986c3ab11242eac4778a68315fde02481870704",[EARLY_FIRE,2]],
+		[223,176,33,167,"6c9d309c4fdb2fc53742e7201824d7bb0885951560efe19e6e0935cb1b48bb7f",[LATE_FIRE,1]],
+		[37,208,0,144,"32ccea56960fb13e77da8149c8a0a6e35f0ba67f2809db39f264fc214fca5ff6",[EARLY_FIRE,0,1]],
 	]:
 		check(arena.prepare(cache,[shot[0],9]) and arena.prepare_finish(-1),"First strike stage")
+		arena.light(shot[5])
 		arena.contact(shot[1])
 		var band := arena.pixels.slice(320*shot[2],320*shot[3])
 		for i in band.size():
@@ -601,6 +641,7 @@ func _check_strikes(cache: String) -> void:
 		digest.start(HashingContext.HASH_SHA256)
 		digest.update(band.to_byte_array())
 		check(digest.finish().hex_encode()==shot[4],"Impact pixels "+str(shot[0]))
+	arena.behind = 0
 	check(arena.finale.strike.display_tick(144)==143,"Busy frame skipped")
 	check(arena.prepare(cache,[37,62]) and arena.prepare_live(0),"Live strike")
 	var image := arena.contact(144).get_data()
@@ -624,8 +665,8 @@ func _check_counter(cache: String) -> void:
 			count += 1
 			digest.update(effect.data)
 			check(effect.data.decode_u32(4*effect.ticks)+4*(effect.ticks+1)+effect.ticks==effect.data.size(),"Broken counter track "+str(id))
-	check(count==621 and digest.finish().hex_encode()=="35e442d1017547fe6abccaf6bbde65603763f5169b376dcdd6ef1a40c1068671","Counter effect survey")
-	var arena := FMMonsterArena.new()
+	check(count==621 and digest.finish().hex_encode()=="f4475ed11a07ecea00ec681f2372ae51ead8fee53093bf07ae52e49eb5ff0571","Counter effect survey")
+	var arena := Burning.new()
 	for shot in [
 		# Complete RGB555 fields covering the lit counter and recoil.
 		[374,560,0,240,"ac1423945e40cd0e02a20251b37e1f02d7c305d98c5b766d910644d9dbd22914"],
@@ -653,6 +694,7 @@ func _check_counter(cache: String) -> void:
 	]:
 		var attacker: int = shot[5] if shot.size()>5 else 558
 		check(arena.prepare(cache,[attacker,shot[0]]) and arena.prepare_finish(-1),"Counter stage")
+		arena.light([LATE_FIRE,6])
 		arena.contact(shot[1])
 		var band := arena.pixels.slice(320*shot[2],320*shot[3])
 		for i in band.size():
@@ -902,17 +944,38 @@ func _run() -> void:
 	if not FMMonsterRig.open_archive(cache):
 		quit(1)
 		return
-	_check_sound_clock(cache)
-	_check_summons(cache)
-	_check_camera(cache)
-	_check_strikes(cache)
-	_check_counter(cache)
-	_check_entrances(cache)
-	_check_finishes(cache)
-	_check_arena_light(cache)
-	_check_world_transforms(cache)
-	_check_world_transforms(cache,false)
-	_check_credits(cache)
+	# Each part stands alone: -- --part=motion and so on.
+	var parts := {
+		"motion":func():
+			_check_sound_clock(cache)
+			_check_summons(cache)
+			_check_camera(cache),
+		"strikes":_check_strikes.bind(cache),
+		"counter":_check_counter.bind(cache),
+		"finishes":func():
+			_check_entrances(cache)
+			_check_finishes(cache),
+		"light":_check_arena_light.bind(cache),
+		"world":func():
+			_check_world_transforms(cache)
+			_check_world_transforms(cache,false)
+			_check_credits(cache),
+		"records":_check_records.bind(cache),
+	}
+	var part := "all"
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--part="):
+			part = argument.get_slice("=",1)
+	check(part=="all" or parts.has(part),"no part called "+part)
+	for name in parts:
+		if part in ["all",name]:
+			parts[name].call()
+	if not failures:
+		print("FM_MONSTER_OK · "+part)
+	quit(int(failures>0))
+
+
+func _check_records(cache: String) -> void:
 	var faces := 0
 	var direct := 0
 	var samples := 0
@@ -1023,23 +1086,27 @@ func _run() -> void:
 	screen._back()
 	screen._accept()
 	screen._inspect()
-	check(screen.phase=="animation" and screen.clips.size()==6 and screen.clips.all(func(c):return c.kind=="model"),"Square must replace the card cut")
-	check(screen.clips[0].lead==267 and screen.clips[1].lead==20 and screen.clips[1].pan,"repeated entrance")
+	check(screen.phase=="animation" and screen.clips.size()==3 and screen.clips.all(func(c):return c.kind=="model"),"Square must replace the card cut")
+	# The arena is in view for 83 ticks before the clock of the recordings.
+	var way: int = -screen.clips[0].survey
+	check(way==83 and screen.clips[0].lead==267+way and screen.clips[1].lead==21 and screen.clips[1].pan,"repeated entrance")
 	var cues := CueSpy.new()
 	screen.add_child(cues)
 	screen.sound = cues
-	screen.tick = 136
-	screen._model_sound(screen.clips[0],10)
+	screen.tick = 136+way
+	screen._model_sound(screen.clips[0],10+way)
 	screen._model_sound(screen.clips[1],10)
 	screen.tick = 0
 	screen.sound = null
 	check(cues.heard==["circle","flames",[12769,110]],"missing or duplicate entrance cues")
-	check(screen.clips[2].reaction.slot==1 and screen.clips[2].reaction.lead==64,"wrong defender reaction")
-	check(screen.clips[3].slot==1 and screen.clips[3].track==FMMonsterRig.ATTACK,"counterattack")
-	check(screen.clips[4].slot==0 and screen.clips[4].track==FMMonsterRig.DEFEAT,"defeat")
-	check(screen.clips[5].slot==1 and screen.clips[5].track==FMMonsterRig.VICTORY and screen.clips[5].shot+screen.clips[5].length==1742,"defender victory")
+	# Strike, reply and end are one clip. It ends on the tick of the recording.
+	var turned := screen.arena.finale.meta
+	check(turned[1]==1 and turned[14][1]==FMMonsterRig.HIT and turned[14][0]==67,"wrong defender reaction")
+	check(turned[14][7]==FMMonsterRig.ATTACK and turned[3]>0,"counterattack")
+	check(turned[13][-2]==FMMonsterRig.DEFEAT and turned[14][-5]==FMMonsterRig.VICTORY,"defeat")
+	check(screen.clips[2].survey+screen.clips[2].length==1742,"defender victory")
 	for i in screen.clips.size():
-		screen._process(3.3 if i in [2,3,4] else 0.05)
+		screen._process(0.05)
 		screen._accept()
 	check(submitted==1 and completed==1,"skipping resubmitted action")
 	check(screen.entrance_queue==null,"skipping left an active renderer")
@@ -1221,6 +1288,4 @@ func _run() -> void:
 					check((line in story.pages)==((offset==0x1ac9b7)==met),"Seto greeting variant")
 			story.free()
 	check(page_count>=516,"missing later pages")
-	if not failures:
-		print("FM_MONSTER_OK · 621 records, %d faces, Square, preview, %d story pages and labels"%[faces,page_count])
-	quit(int(failures>0))
+	print("FM_MONSTER_RECORDS · 621 records, %d faces, Square, preview, %d story pages and labels"%[faces,page_count])

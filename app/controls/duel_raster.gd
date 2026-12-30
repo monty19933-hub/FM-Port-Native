@@ -430,7 +430,7 @@ func _triangle(t: Array, a: int, b: int, c: int, page8 := -1, stride := 128, ori
 	if map_page==-2:
 		# A shadow whose strength follows the vertices.
 		_shaded_rows(edges,xmin,xmax,ymin,ymax,-2,Vector3i.ONE*base.z,Vector3i.ONE*dx.z,Vector3i.ONE*dy.z)
-	elif map_page in [-3,-5,-6]:
+	elif map_page in [-3,-5,-6,-8,-9]:
 		_shaded_rows(edges,xmin,xmax,ymin,ymax,map_page,tint_base,tint_dx,tint_dy)
 	else:
 		var source := surface
@@ -554,14 +554,15 @@ func _textured_rows(texture: PackedByteArray, layout: Array, e: PackedInt32Array
 			pixels[at+x] = rgb|(color&mark)
 
 
-# Shaded faces without a texture. Opaque ones (-3) are blue-green, light
-# layers are dithered (-5) or flat (-6) and blended, shadows (-2) are
-# always subtracted.
+# Shaded faces without a texture. The arena's (-3) are blue-green, solid
+# ones are dithered (-8) or flat (-9), light layers are dithered (-5) or
+# flat (-6) and blended, shadows (-2) are always subtracted.
 func _shaded_rows(e: PackedInt32Array, xmin: int, xmax: int, ymin: int, ymax: int, kind: int,
 		tint: Vector3i, tx: Vector3i, ty: Vector3i) -> void:
 	var matrix := _dither
 	var opaque := kind==-3
-	var dithered := kind!=-6
+	var solid := kind<=-8
+	var dithered := kind!=-6 and kind!=-9
 	var mode := 2 if kind==-2 or subtract_texture else (1 if average_texture else (4 if quarter_texture else 3))
 	for y in range(ymin,ymax):
 		var left := xmin
@@ -591,6 +592,9 @@ func _shaded_rows(e: PackedInt32Array, xmin: int, xmax: int, ymin: int, ymax: in
 				pixels[at+x] = r | g*1056
 				continue
 			var b := clampi((blue/4096+d)>>3,0,31)
+			if solid:
+				pixels[at+x] = r | g<<5 | b<<10
+				continue
 			var bg := pixels[at+x]
 			if mode==3:
 				r = mini(31,(bg&31)+r)

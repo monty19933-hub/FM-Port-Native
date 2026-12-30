@@ -44,7 +44,8 @@ func _run() -> void:
 			expected.append(clip.survey+cue[0])
 		length += clip.length
 	var start := Time.get_ticks_msec()
-	var last := -1
+	# The way into the battle counts up to its first tick.
+	var last: int = table.clips[0].survey-1
 	var shown := 0
 	var reversed := false
 	while not ended and Time.get_ticks_msec()-start < 120000:

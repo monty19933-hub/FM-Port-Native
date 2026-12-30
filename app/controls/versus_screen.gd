@@ -413,6 +413,8 @@ func _stage(payload: Dictionary, id: String) -> void:
 					list.append(_scene("settle",{"slot":clip.revealed,"card":_at(after,clip.revealed).card,"players":after}))
 			"model":
 				if not struck:
+					strike.shut = strike.length
+					strike.length += Table.SHUT
 					list.append(strike)
 				struck = true
 				models = true
@@ -568,6 +570,10 @@ func _strike_scene(rows: Array, source: int, target: int) -> Dictionary:
 		"backs":[own.get("face_down",false),other.get("face_down",false)],
 		"shown":[bare(own.card),bare(other.card) if target>=0 else {}],
 		"defending":other.get("defending",false)})
+
+
+func hushed() -> bool:
+	return phase=="animation" and not clips.is_empty() and clips[0].has("shut") and tick>=int(clips[0].shut)+Table.HUSHED
 
 
 func _dress_battle(clip: Dictionary, strike: Dictionary, before: Array, after: Array, _rows: Array) -> void:
